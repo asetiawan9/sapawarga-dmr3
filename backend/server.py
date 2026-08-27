@@ -451,9 +451,26 @@ async def public_summary():
     all_tx = await db.kas_tx.find().to_list(5000)
     masuk = sum(t.get('jumlah', 0) for t in all_tx if t.get('jenis') == 'masuk')
     keluar = sum(t.get('jumlah', 0) for t in all_tx if t.get('jenis') == 'keluar')
-    # Blok belum bayar
-    belum = await db.iuran.find({'bulan': bulan_now, 'status': 'belum'}).to_list(1000)
-    belum_bloks = sorted([b.get('blok', '') for b in belum], key=lambda x: (x[0], int(''.join(c for c in x[1:] if c.isdigit()) or 0)))
+    # Blok belum bayar: hybrid check — belum di iuran collection AND tidak ada pembayaran di kas
+    import re as _re
+    belum_iuran = await db.iuran.find({'bulan': bulan_now, 'status': 'belum'}).to_list(1000)
+    belum_set = {b.get('blok', '') for b in belum_iuran}
+    # Subtract blok yang sudah bayar via kas_tx bulan ini (kategori Iuran K3)
+    kas_this_month = await db.kas_tx.find({'kategori': 'Iuran K3', 'tanggal': {'$regex': f'^{now.year}-{now.month:02d}'}}).to_list(500)
+    all_bloks = [b.get('blok', '') async for b in db.blok.find()] if hasattr(db.blok.find(), '__aiter__') else [b['blok'] for b in await db.blok.find().to_list(500)]
+    all_bloks = [b['blok'] for b in await db.blok.find().to_list(500)]
+    sudah_via_kas = set()
+    for tx in kas_this_month:
+        ket = tx.get('keterangan', '')
+        for bk in all_bloks:
+            # Match "Blok F8", "Blok C2-C3", "Blok A1a", boundary before/after
+            if _re.search(r'\bBlok\s+' + _re.escape(bk) + r'\b', ket) or _re.search(r'\bBlok\s+[A-Z0-9,-]*' + _re.escape(bk) + r'\b', ket):
+                sudah_via_kas.add(bk)
+    belum_set = belum_set - sudah_via_kas
+    belum_bloks = sorted(belum_set, key=lambda x: (x[0], int(''.join(c for c in x[1:] if c.isdigit()) or 0)))
+    # Kontak Pos Satpam: prefer live from kontak collection, fallback settings
+    kontak_satpam = await db.kontak.find_one({'$or': [{'nama': {'$regex': 'Satpam', '$options': 'i'}}, {'kategori': {'$regex': 'Keamanan|Satpam', '$options': 'i'}}]})
+    pos_satpam_live = (kontak_satpam or {}).get('nomor')
     # Settings
     s = await db.settings.find_one({'id': 'app'}) or {}
     return {
@@ -478,7 +495,7 @@ async def public_summary():
             'logo': s.get('logo'),
             'heroImage': s.get('heroImage'),
             'footerText': s.get('footerText'),
-            'posSatpamPhone': s.get('posSatpamPhone'),
+            'posSatpamPhone': pos_satpam_live or s.get('posSatpamPhone'),
             'bankName': s.get('bankName'),
             'bankAccount': s.get('bankAccount'),
             'bankHolder': s.get('bankHolder'),
@@ -563,6 +580,16 @@ async def update_iuran(iid: str, data: IuranPatch, user=Depends(require_roles('a
     r = await db.iuran.find_one({'id': iid})
     return _clean(dict(r))
 
+@api.post('/iuran/sync-from-kas')
+async def sync_iuran_bulk(user=Depends(require_roles('admin', 'super_admin'))):
+    """Loop all kas_tx category 'Iuran K3' and sync iuran collection."""
+    txs = await db.kas_tx.find({'kategori': 'Iuran K3'}).to_list(5000)
+    count = 0
+    for tx in txs:
+        await sync_iuran_from_kas(dict(tx))
+        count += 1
+    return {'ok': True, 'processed': count}
+
 @api.delete('/iuran/{iid}')
 async def delete_iuran(iid: str, user=Depends(require_roles('super_admin'))):
     await db.iuran.delete_one({'id': iid})
@@ -600,10 +627,65 @@ async def get_kas(bulan: Optional[str] = None, user=Depends(get_current_user)):
     saldoAwal = saldoAkhir - (pemasukan - pengeluaran) if bulan else 0
     return {'saldoAwal': saldoAwal, 'pemasukan': pemasukan, 'pengeluaran': pengeluaran, 'saldoAkhir': saldoAkhir, 'transaksi': tx}
 
+BULAN_ID_LIST = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
+
+async def sync_iuran_from_kas(tx: dict):
+    """Auto-mark iuran as 'lunas' when kas_tx is category 'Iuran K3'.
+    Parses blok names and month(s) from keterangan.
+    """
+    import re as _re
+    if tx.get('kategori') != 'Iuran K3':
+        return
+    ket = tx.get('keterangan', '')
+    tanggal = tx.get('tanggal', '')
+    try:
+        year_tx = int(tanggal.split('-')[0])
+        month_tx_idx = int(tanggal.split('-')[1]) - 1
+    except Exception:
+        return
+    # Extract blok names by matching against master
+    all_bloks = [b['blok'] for b in await db.blok.find().to_list(500)]
+    # Sort by length desc so longer names (A1a) match before shorter (A1)
+    all_bloks_sorted = sorted(all_bloks, key=lambda x: -len(x))
+    found_bloks = []
+    remaining = ket
+    for bk in all_bloks_sorted:
+        # Match with word boundary or after "Blok "
+        pattern = r'(?:Blok\s+|,\s*|\+\s*|-\s*|\s)' + _re.escape(bk) + r'(?![a-zA-Z0-9])'
+        if _re.search(pattern, ket):
+            found_bloks.append(bk)
+    if not found_bloks:
+        return
+    # Extract month(s). Default = tanggal month.
+    months_found = []
+    # Range like "Juli s.d. Desember" or "Juli-Desember"
+    range_match = _re.search(r'(' + '|'.join(BULAN_ID_LIST) + r')\s*(?:s\.d\.?|s/d|sampai|-)\s*(' + '|'.join(BULAN_ID_LIST) + r')', ket, _re.IGNORECASE)
+    if range_match:
+        m1 = BULAN_ID_LIST.index(range_match.group(1).capitalize())
+        m2 = BULAN_ID_LIST.index(range_match.group(2).capitalize())
+        for m in range(min(m1, m2), max(m1, m2) + 1):
+            months_found.append(BULAN_ID_LIST[m])
+    else:
+        # Multiple month names separated by + or ,
+        for m in BULAN_ID_LIST:
+            if _re.search(r'\b' + m + r'\b', ket, _re.IGNORECASE):
+                months_found.append(m)
+    if not months_found:
+        months_found = [BULAN_ID_LIST[month_tx_idx]]
+    tanggal_bayar = tanggal
+    # Update iuran records
+    for bk in found_bloks:
+        for mname in months_found:
+            await db.iuran.update_one(
+                {'blok': bk, 'bulan': f'{mname} {year_tx}'},
+                {'$set': {'status': 'lunas', 'tanggal': tanggal_bayar, 'metode': 'Transfer'}},
+            )
+
 @api.post('/kas/transaksi')
 async def create_kas_tx(data: KasTxIn, user=Depends(require_roles('admin', 'super_admin'))):
     doc = {**data.model_dump(), 'id': str(uuid.uuid4())}
     await db.kas_tx.insert_one(doc)
+    await sync_iuran_from_kas(doc)
     return _clean(dict(doc))
 
 @api.put('/kas/transaksi/{tid}')
@@ -615,6 +697,7 @@ async def update_kas_tx(tid: str, data: KasTxPatch, user=Depends(require_roles('
     if r.matched_count == 0:
         raise HTTPException(404, 'Not found')
     doc = await db.kas_tx.find_one({'id': tid})
+    await sync_iuran_from_kas(dict(doc))
     return _clean(dict(doc))
 
 @api.delete('/kas/transaksi/{tid}')

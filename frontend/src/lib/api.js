@@ -43,6 +43,7 @@ export const iuranAPI = {
   update: (id, data) => API.put(`/iuran/${id}`, data).then((r) => r.data),
   remove: (id) => API.delete(`/iuran/${id}`).then((r) => r.data),
   generate: () => API.post("/iuran/generate").then((r) => r.data),
+  syncFromKas: () => API.post("/iuran/sync-from-kas").then((r) => r.data),
 };
 export const blokAPI = { list: () => API.get("/blok").then((r) => r.data) };
 export const kasAPI = {

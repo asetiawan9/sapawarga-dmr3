@@ -108,8 +108,14 @@ const Iuran = () => {
 
   return (
     <div>
-      <PageHeader title="Iuran Warga" subtitle="Kelola pembayaran iuran K3/IPL bulanan per blok" icon={Wallet}
-        action={user.role === "super_admin" && <Button variant="outline" onClick={regenerate}><RefreshCw className="h-4 w-4 mr-1" />Generate Ulang</Button>} />
+      <PageHeader title="Iuran Warga" subtitle="Kelola pembayaran iuran K3/IPL bulanan per blok (auto-sync dari Kas RT)" icon={Wallet}
+        action={<div className="flex gap-2">
+          {(user.role === "admin" || user.role === "super_admin") && <Button variant="outline" onClick={async () => {
+            try { const r = await iuranAPI.syncFromKas(); toast.success(`Sinkronisasi ${r.processed} transaksi kas`); load(); loadKas(); }
+            catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
+          }}><RefreshCw className="h-4 w-4 mr-1" />Sync dari Kas</Button>}
+          {user.role === "super_admin" && <Button variant="outline" onClick={regenerate}><RefreshCw className="h-4 w-4 mr-1" />Generate Ulang</Button>}
+        </div>} />
 
       <div className="grid md:grid-cols-3 gap-4 mb-5">
         <Card className="border-emerald-100"><CardContent className="p-5"><div className="text-xs text-slate-500 font-semibold">TOTAL LUNAS ({bulan === "all" ? "Semua" : bulan})</div><div className="text-2xl font-extrabold text-emerald-700 mt-1">{formatIDR(totalLunas)}</div></CardContent></Card>

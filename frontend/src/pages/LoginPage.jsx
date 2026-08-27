@@ -48,12 +48,18 @@ const LoginPage = () => {
     toast.success(`${label} disalin`);
   };
 
-  const heroImage = theme.heroImage || summary?.settings?.heroImage || "https://images.unsplash.com/photo-1613977257363-707ba9348227?w=1920&auto=format&fit=crop";
-  const posSatpam = summary?.settings?.posSatpamPhone || theme.posSatpamPhone || "-";
-  const bankName = summary?.settings?.bankName || theme.bankName || "Bank Syariah Indonesia (BSI)";
-  const bankAccount = summary?.settings?.bankAccount || theme.bankAccount || "7090123456";
-  const bankHolder = summary?.settings?.bankHolder || theme.bankHolder || "Warga RT DMR";
-  const footerText = summary?.settings?.footerText || theme.footerText || "© WARGA RT DM RESIDENCE";
+  // Prioritaskan settings LIVE dari /public/summary (auto-refresh 20s) daripada theme cache
+  const s = summary?.settings || {};
+  const heroImage = s.heroImage || theme.heroImage || "https://images.unsplash.com/photo-1613977257363-707ba9348227?w=1920&auto=format&fit=crop";
+  const liveLogo = s.logo || theme.logo;
+  const liveAppName = s.appName || theme.appName;
+  const liveTagline = s.appTagline || theme.appTagline;
+  const liveWelcome = s.welcomeText || theme.welcomeText;
+  const posSatpam = s.posSatpamPhone || theme.posSatpamPhone || "-";
+  const bankName = s.bankName || theme.bankName || "Bank Syariah Indonesia (BSI)";
+  const bankAccount = s.bankAccount || theme.bankAccount || "7090123456";
+  const bankHolder = s.bankHolder || theme.bankHolder || "Warga RT DMR";
+  const footerText = s.footerText || theme.footerText || "© WARGA RT DM RESIDENCE";
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -61,10 +67,10 @@ const LoginPage = () => {
       <div className="absolute top-0 left-0 right-0 z-30">
         <div className="max-w-7xl mx-auto px-4 lg:px-8 h-20 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <img src={theme.logo} alt="logo" className="h-14 w-14 rounded-full object-cover shadow-lg ring-2 ring-white/40" />
+            <img src={liveLogo} alt="logo" className="h-14 w-14 rounded-full object-cover shadow-lg ring-2 ring-white/40" />
             <div className="leading-tight">
-              <div className="font-extrabold text-white text-lg drop-shadow" style={{ fontFamily: "Poppins, sans-serif" }}>{theme.appName || "WARGA RT DMR"}</div>
-              <div className="text-[10px] text-amber-300 font-bold tracking-widest">{theme.appTagline}</div>
+              <div className="font-extrabold text-white text-lg drop-shadow" style={{ fontFamily: "Poppins, sans-serif" }}>{liveAppName || "WARGA RT DMR"}</div>
+              <div className="text-[10px] text-amber-300 font-bold tracking-widest">{liveTagline}</div>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -103,7 +109,7 @@ const LoginPage = () => {
             lebih <span className="text-emerald-300">mudah & transparan</span>.
           </h1>
           <p className="mt-3 text-amber-200 font-semibold text-sm md:text-base tracking-wide">Platform Digital Sapa Warga DM Residence Garut</p>
-          <p className="mt-2 text-slate-200/90 max-w-xl leading-relaxed">{theme.welcomeText}</p>
+          <p className="mt-2 text-slate-200/90 max-w-xl leading-relaxed">{liveWelcome}</p>
           <p className="mt-3 text-xs text-slate-300/80 italic">Founder & Development by. Indra Arica, SE, MM</p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button onClick={() => setLoginOpen(true)} className="bg-emerald-500 hover:bg-emerald-600 text-white font-semibold h-12 px-6 shadow-xl"><LogIn className="h-4 w-4 mr-2" />Masuk ke Akun</Button>

@@ -51,14 +51,17 @@ export const AppProvider = ({ children }) => {
     setMeta("name", "description", desc);
   }, [theme]);
 
-  // Bootstrap: fetch settings + verify auth
+  // Bootstrap: fetch settings + verify auth + poll settings every 30s for realtime updates
   useEffect(() => {
     let mounted = true;
-    (async () => {
+    const fetchSettings = async () => {
       try {
         const s = await settingsAPI.get();
         if (mounted && s && Object.keys(s).length) setTheme((t) => ({ ...t, ...s }));
       } catch (err) { console.warn("Settings fetch failed:", err?.message || err); }
+    };
+    (async () => {
+      await fetchSettings();
       if (localStorage.getItem("dmr_token")) {
         try {
           const u = await authAPI.me();
@@ -72,7 +75,11 @@ export const AppProvider = ({ children }) => {
       }
       if (mounted) setLoading(false);
     })();
-    return () => { mounted = false; };
+    // Poll settings every 30s so hero image / logo / bank info update tanpa refresh
+    const iv = setInterval(fetchSettings, 30000);
+    const onFocus = () => fetchSettings();
+    window.addEventListener("focus", onFocus);
+    return () => { mounted = false; clearInterval(iv); window.removeEventListener("focus", onFocus); };
   }, []);
 
   useEffect(() => {
