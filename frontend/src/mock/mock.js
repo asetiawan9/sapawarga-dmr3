@@ -100,7 +100,7 @@ export const MOCK_UMKM = [
 ];
 
 export const MENU_ROLES = {
-  super_admin: ["dashboard", "pengumuman", "iuran", "kas", "data-warga", "laporan", "kegiatan", "galeri", "surat", "umkm", "kontak-darurat", "user-management", "pengaturan"],
-  admin: ["dashboard", "pengumuman", "iuran", "kas", "data-warga", "laporan", "kegiatan", "galeri", "surat", "umkm", "kontak-darurat"],
-  warga: ["dashboard", "pengumuman", "iuran", "laporan", "kegiatan", "galeri", "surat", "umkm", "kontak-darurat"],
+  super_admin: ["dashboard", "pengumuman", "iuran", "kas", "data-warga", "laporan", "kegiatan", "jadwal-satpam", "galeri", "surat", "umkm", "kontak-darurat", "user-management", "pengaturan"],
+  admin: ["dashboard", "pengumuman", "iuran", "kas", "data-warga", "laporan", "kegiatan", "jadwal-satpam", "galeri", "surat", "umkm", "kontak-darurat"],
+  warga: ["dashboard", "pengumuman", "iuran", "laporan", "kegiatan", "jadwal-satpam", "galeri", "surat", "umkm", "kontak-darurat"],
 };

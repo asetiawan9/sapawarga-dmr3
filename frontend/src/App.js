@@ -12,6 +12,7 @@ import KasRT from "./pages/KasRT";
 import DataWarga from "./pages/DataWarga";
 import LaporanKejadian from "./pages/LaporanKejadian";
 import Kegiatan from "./pages/Kegiatan";
+import JadwalSatpam from "./pages/JadwalSatpam";
 import Galeri from "./pages/Galeri";
 import SuratMenyurat from "./pages/SuratMenyurat";
 import UMKM from "./pages/UMKM";
@@ -38,6 +39,7 @@ function AppRoutes() {
         <Route path="data-warga" element={<RequireAuth roles={["admin", "super_admin"]}><DataWarga /></RequireAuth>} />
         <Route path="laporan" element={<LaporanKejadian />} />
         <Route path="kegiatan" element={<Kegiatan />} />
+        <Route path="jadwal-satpam" element={<JadwalSatpam />} />
         <Route path="galeri" element={<Galeri />} />
         <Route path="surat" element={<SuratMenyurat />} />
         <Route path="umkm" element={<UMKM />} />

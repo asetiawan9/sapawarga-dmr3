@@ -1,81 +1,200 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "./Pengumuman";
-import { Wallet, CheckCircle2, XCircle, Search } from "lucide-react";
+import { Wallet, CheckCircle2, XCircle, Search, Edit3, RefreshCw, Trash2 } from "lucide-react";
 import { Card, CardContent } from "../components/ui/card";
 import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
 import { Badge } from "../components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Button } from "../components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "../components/ui/dialog";
 import { toast } from "sonner";
 import { useApp } from "../context/AppContext";
-import { iuranAPI } from "../lib/api";
+import { iuranAPI, kasAPI } from "../lib/api";
+import { getWIBParts } from "../components/WIBClock";
 
 const formatIDR = (n) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n);
+const BULAN_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+const MONTH_OPTIONS = (() => {
+  const arr = [];
+  for (const y of [2025, 2026]) for (const b of BULAN_ID) arr.push(`${b} ${y}`);
+  return arr;
+})();
+
+const currentWIBMonth = () => {
+  const p = getWIBParts();
+  return `${p.bulan} ${p.tahun}`;
+};
 
 const Iuran = () => {
   const { user } = useApp();
+  const canEdit = user.role !== "warga";
   const [items, setItems] = useState([]);
+  const [saldoKas, setSaldoKas] = useState(0);
   const [q, setQ] = useState("");
-  const [bulan, setBulan] = useState("all");
+  const [bulan, setBulan] = useState(currentWIBMonth());
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [editOpen, setEditOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [editForm, setEditForm] = useState({});
 
   const load = () => iuranAPI.list().then(setItems).catch(() => {});
-  useEffect(() => { load(); }, []);
+  const loadKas = () => kasAPI.get().then((k) => setSaldoKas(k.saldoAkhir || 0)).catch(() => {});
+  useEffect(() => { load(); loadKas(); }, []);
 
-  const filtered = items.filter((i) => {
-    const okQ = i.warga.toLowerCase().includes(q.toLowerCase()) || i.blok.toLowerCase().includes(q.toLowerCase());
+  const filtered = useMemo(() => items.filter((i) => {
+    const okQ = !q || (i.blok || "").toLowerCase().includes(q.toLowerCase()) || (i.warga || "").toLowerCase().includes(q.toLowerCase());
     const okB = bulan === "all" || i.bulan === bulan;
-    return okQ && okB;
-  });
-  const totalLunas = filtered.filter((i) => i.status === "lunas").reduce((s, i) => s + i.jumlah, 0);
-  const totalBelum = filtered.filter((i) => i.status === "belum").reduce((s, i) => s + i.jumlah, 0);
+    const okS = statusFilter === "all" || i.status === statusFilter;
+    return okQ && okB && okS;
+  }).sort((a, b) => (a.blok || "").localeCompare(b.blok || "", "id", { numeric: true })), [items, q, bulan, statusFilter]);
 
-  const bayar = async (id) => {
+  const totalLunas = filtered.filter((i) => i.status === "lunas").reduce((s, i) => s + (i.jumlah || 0), 0);
+  const totalBelum = filtered.filter((i) => i.status === "belum").reduce((s, i) => s + (i.jumlah || 0), 0);
+
+  const openEdit = (row) => {
+    setEditing(row);
+    setEditForm({ bulan: row.bulan, jumlah: row.jumlah, status: row.status, metode: row.metode || "-", tanggal: row.tanggal && row.tanggal !== "-" ? row.tanggal : "" });
+    setEditOpen(true);
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
     try {
-      await iuranAPI.update(id, { status: "lunas", tanggal: new Date().toISOString().slice(0, 10), metode: "Transfer" });
-      toast.success("Iuran ditandai LUNAS");
+      const payload = {
+        bulan: editForm.bulan,
+        jumlah: parseInt(editForm.jumlah, 10) || 0,
+        status: editForm.status,
+        metode: editForm.metode || "-",
+        tanggal: editForm.tanggal || "-",
+      };
+      await iuranAPI.update(editing.id, payload);
+      toast.success("Iuran diperbarui");
+      setEditOpen(false);
       load();
-    } catch { toast.error("Gagal update"); }
+    } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
+  };
+
+  const quickLunas = async (id) => {
+    try {
+      const p = getWIBParts();
+      const today = `${p.tahun}-${String(BULAN_ID.indexOf(p.bulan) + 1).padStart(2, "0")}-${String(p.tanggal).padStart(2, "0")}`;
+      await iuranAPI.update(id, { status: "lunas", tanggal: today, metode: "Transfer" });
+      toast.success("Ditandai LUNAS");
+      load();
+    } catch { toast.error("Gagal"); }
+  };
+
+  const remove = async (id) => {
+    if (!window.confirm("Hapus data iuran ini?")) return;
+    try { await iuranAPI.remove(id); toast.success("Dihapus"); load(); } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
+  };
+
+  const regenerate = async () => {
+    if (!window.confirm("Ini akan MENGHAPUS semua data iuran dan membuat ulang untuk Jan 2025 - Des 2026. Lanjutkan?")) return;
+    try {
+      const res = await iuranAPI.generate();
+      toast.success(`Berhasil generate ${res.count} data iuran`);
+      load();
+    } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
   };
 
   return (
     <div>
-      <PageHeader title="Iuran Warga" subtitle="Kelola pembayaran iuran bulanan warga" icon={Wallet} />
+      <PageHeader title="Iuran Warga" subtitle="Kelola pembayaran iuran K3/IPL bulanan per blok" icon={Wallet}
+        action={user.role === "super_admin" && <Button variant="outline" onClick={regenerate}><RefreshCw className="h-4 w-4 mr-1" />Generate Ulang</Button>} />
+
       <div className="grid md:grid-cols-3 gap-4 mb-5">
-        <Card className="border-emerald-100"><CardContent className="p-5"><div className="text-xs text-slate-500 font-semibold">TOTAL LUNAS</div><div className="text-2xl font-extrabold text-emerald-700 mt-1">{formatIDR(totalLunas)}</div></CardContent></Card>
+        <Card className="border-emerald-100"><CardContent className="p-5"><div className="text-xs text-slate-500 font-semibold">TOTAL LUNAS ({bulan === "all" ? "Semua" : bulan})</div><div className="text-2xl font-extrabold text-emerald-700 mt-1">{formatIDR(totalLunas)}</div></CardContent></Card>
         <Card className="border-red-100"><CardContent className="p-5"><div className="text-xs text-slate-500 font-semibold">BELUM LUNAS</div><div className="text-2xl font-extrabold text-red-600 mt-1">{formatIDR(totalBelum)}</div></CardContent></Card>
-        <Card className="border-amber-100"><CardContent className="p-5"><div className="text-xs text-slate-500 font-semibold">TARGET / KK</div><div className="text-2xl font-extrabold text-amber-600 mt-1">Rp 150.000</div></CardContent></Card>
+        <Card className="border-amber-100"><CardContent className="p-5"><div className="text-xs text-slate-500 font-semibold">SALDO KAS RT</div><div className="text-2xl font-extrabold text-amber-600 mt-1">{formatIDR(saldoKas)}</div><div className="text-[10px] text-slate-500 mt-1">Dari saldo akhir Kas RT</div></CardContent></Card>
       </div>
+
       <div className="flex flex-wrap gap-2 mb-4">
-        <div className="relative flex-1 min-w-[200px]"><Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><Input placeholder="Cari warga / blok..." className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="relative flex-1 min-w-[200px]"><Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><Input placeholder="Cari blok..." className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <Select value={bulan} onValueChange={setBulan}>
-          <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
-          <SelectContent>
+          <SelectTrigger className="w-[200px]"><SelectValue /></SelectTrigger>
+          <SelectContent className="max-h-[300px]">
             <SelectItem value="all">Semua Bulan</SelectItem>
-            <SelectItem value="Juli 2025">Juli 2025</SelectItem>
-            <SelectItem value="Juni 2025">Juni 2025</SelectItem>
+            {MONTH_OPTIONS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Semua Status</SelectItem>
+            <SelectItem value="lunas">Lunas</SelectItem>
+            <SelectItem value="belum">Belum</SelectItem>
           </SelectContent>
         </Select>
       </div>
+
+      <div className="text-xs text-slate-500 mb-2">Menampilkan <b className="text-slate-700">{filtered.length}</b> data iuran</div>
+
       <Card className="border-slate-100 overflow-hidden">
-        <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-600 text-xs uppercase"><tr>
-            <th className="text-left p-3">Warga</th><th className="text-left p-3">Blok</th><th className="text-left p-3">Bulan</th><th className="text-right p-3">Jumlah</th><th className="text-center p-3">Status</th><th className="text-left p-3">Metode</th><th className="text-right p-3">Aksi</th>
-          </tr></thead>
-          <tbody>
-            {filtered.map((i) => (
-              <tr key={i.id} className="border-t border-slate-100 hover:bg-emerald-50/30">
-                <td className="p-3 font-medium text-slate-800">{i.warga}</td>
-                <td className="p-3 text-slate-600">{i.blok}</td>
-                <td className="p-3 text-slate-600">{i.bulan}</td>
-                <td className="p-3 text-right font-semibold">{formatIDR(i.jumlah)}</td>
-                <td className="p-3 text-center">{i.status === "lunas" ? <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100"><CheckCircle2 className="h-3 w-3 mr-1" />Lunas</Badge> : <Badge className="bg-red-100 text-red-700 hover:bg-red-100"><XCircle className="h-3 w-3 mr-1" />Belum</Badge>}</td>
-                <td className="p-3 text-slate-600">{i.metode}</td>
-                <td className="p-3 text-right">{i.status === "belum" && user.role !== "warga" && <Button size="sm" className="brand-btn" onClick={() => bayar(i.id)}>Tandai Lunas</Button>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table></div>
+        <div className="overflow-x-auto max-h-[65vh] scrollbar-thin">
+          <table className="w-full text-sm">
+            <thead className="bg-emerald-700 text-white text-xs uppercase sticky top-0 z-10"><tr>
+              <th className="text-left p-3">Blok</th>
+              <th className="text-left p-3">Bulan</th>
+              <th className="text-right p-3">Nominal</th>
+              <th className="text-center p-3">Status</th>
+              <th className="text-left p-3">Metode</th>
+              <th className="text-left p-3">Tanggal</th>
+              <th className="text-right p-3">Aksi</th>
+            </tr></thead>
+            <tbody>
+              {filtered.map((i) => (
+                <tr key={i.id} className="border-t border-emerald-50 hover:bg-emerald-50/40">
+                  <td className="p-3 font-bold text-emerald-800">{i.blok}</td>
+                  <td className="p-3 text-slate-700">{i.bulan}</td>
+                  <td className="p-3 text-right font-semibold text-slate-800">{formatIDR(i.jumlah)}</td>
+                  <td className="p-3 text-center">{i.status === "lunas" ? <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100"><CheckCircle2 className="h-3 w-3 mr-1" />Lunas</Badge> : <Badge className="bg-red-100 text-red-700 hover:bg-red-100"><XCircle className="h-3 w-3 mr-1" />Belum</Badge>}</td>
+                  <td className="p-3 text-slate-600">{i.metode || "-"}</td>
+                  <td className="p-3 text-slate-600">{i.tanggal || "-"}</td>
+                  <td className="p-3 text-right whitespace-nowrap">
+                    {canEdit && i.status === "belum" && <Button size="sm" className="brand-btn mr-1" onClick={() => quickLunas(i.id)}>Lunas</Button>}
+                    {canEdit && <Button size="sm" variant="ghost" onClick={() => openEdit(i)}><Edit3 className="h-4 w-4" /></Button>}
+                    {user.role === "super_admin" && <Button size="sm" variant="ghost" onClick={() => remove(i.id)} className="text-red-600 hover:text-red-700"><Trash2 className="h-4 w-4" /></Button>}
+                  </td>
+                </tr>
+              ))}
+              {filtered.length === 0 && <tr><td colSpan={7} className="p-8 text-center text-slate-400">Tidak ada data iuran sesuai filter</td></tr>}
+            </tbody>
+          </table>
+        </div>
       </Card>
+
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Edit Iuran Blok {editing?.blok}</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <div><Label>Bulan</Label>
+              <Select value={editForm.bulan} onValueChange={(v) => setEditForm({ ...editForm, bulan: v })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent className="max-h-[300px]">{MONTH_OPTIONS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div><Label>Nominal (Rp)</Label><Input type="number" value={editForm.jumlah} onChange={(e) => setEditForm({ ...editForm, jumlah: e.target.value })} /></div>
+            <div className="grid grid-cols-2 gap-3">
+              <div><Label>Status</Label>
+                <Select value={editForm.status} onValueChange={(v) => setEditForm({ ...editForm, status: v })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="belum">Belum</SelectItem><SelectItem value="lunas">Lunas</SelectItem></SelectContent>
+                </Select>
+              </div>
+              <div><Label>Metode</Label>
+                <Select value={editForm.metode} onValueChange={(v) => setEditForm({ ...editForm, metode: v })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="-">-</SelectItem><SelectItem value="Tunai">Tunai</SelectItem><SelectItem value="Transfer">Transfer</SelectItem><SelectItem value="QRIS">QRIS</SelectItem><SelectItem value="E-Wallet">E-Wallet</SelectItem></SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div><Label>Tanggal Bayar</Label><Input type="date" value={editForm.tanggal} onChange={(e) => setEditForm({ ...editForm, tanggal: e.target.value })} /></div>
+          </div>
+          <DialogFooter><Button variant="outline" onClick={() => setEditOpen(false)}>Batal</Button><Button onClick={saveEdit} className="brand-btn">Simpan</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

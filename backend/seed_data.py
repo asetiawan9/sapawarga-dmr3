@@ -85,6 +85,94 @@ SEED_SURAT = [
     {'id': 's3', 'jenis': 'Surat Pengantar Nikah', 'pemohon': 'Deden Kurnia', 'tanggal': '2025-07-15', 'status': 'disetujui', 'keperluan': 'Persyaratan nikah di KUA'},
 ]
 
+# Master data blok dengan nominal K3/IPL bulanan
+BLOK_MASTER = [
+    {'blok': 'A1a', 'nominal': 175000}, {'blok': 'A1b', 'nominal': 150000},
+    {'blok': 'A2', 'nominal': 150000}, {'blok': 'A3', 'nominal': 150000}, {'blok': 'A4', 'nominal': 150000},
+    {'blok': 'A5', 'nominal': 150000}, {'blok': 'A6', 'nominal': 150000}, {'blok': 'A7', 'nominal': 150000}, {'blok': 'A8', 'nominal': 150000},
+    {'blok': 'B1', 'nominal': 75000}, {'blok': 'B2', 'nominal': 75000},
+    {'blok': 'B3', 'nominal': 150000}, {'blok': 'B4', 'nominal': 150000}, {'blok': 'B5', 'nominal': 150000},
+    {'blok': 'B6', 'nominal': 150000}, {'blok': 'B7', 'nominal': 150000}, {'blok': 'B8', 'nominal': 150000},
+    {'blok': 'C1', 'nominal': 150000}, {'blok': 'C2', 'nominal': 150000}, {'blok': 'C3', 'nominal': 150000},
+    {'blok': 'C4', 'nominal': 150000}, {'blok': 'C5', 'nominal': 150000}, {'blok': 'C6', 'nominal': 150000},
+    {'blok': 'C7', 'nominal': 150000}, {'blok': 'C8', 'nominal': 150000},
+    {'blok': 'D1', 'nominal': 150000}, {'blok': 'D2', 'nominal': 150000},
+    {'blok': 'E1', 'nominal': 150000}, {'blok': 'E2', 'nominal': 150000}, {'blok': 'E3', 'nominal': 150000},
+    {'blok': 'E4', 'nominal': 150000}, {'blok': 'E5', 'nominal': 150000},
+    {'blok': 'F1', 'nominal': 150000}, {'blok': 'F2', 'nominal': 150000}, {'blok': 'F3', 'nominal': 150000},
+    {'blok': 'F4', 'nominal': 150000}, {'blok': 'F5', 'nominal': 150000}, {'blok': 'F6', 'nominal': 150000},
+    {'blok': 'F7', 'nominal': 150000}, {'blok': 'F8', 'nominal': 150000}, {'blok': 'F9', 'nominal': 150000}, {'blok': 'F10', 'nominal': 150000},
+    {'blok': 'G1', 'nominal': 150000}, {'blok': 'G2', 'nominal': 150000}, {'blok': 'G3', 'nominal': 150000},
+    {'blok': 'G4', 'nominal': 150000}, {'blok': 'G5', 'nominal': 150000}, {'blok': 'G6', 'nominal': 150000},
+    {'blok': 'G7', 'nominal': 150000}, {'blok': 'G8', 'nominal': 150000}, {'blok': 'G9', 'nominal': 150000}, {'blok': 'G10', 'nominal': 150000},
+    {'blok': 'H1', 'nominal': 175000}, {'blok': 'H2', 'nominal': 150000}, {'blok': 'H3', 'nominal': 150000},
+    {'blok': 'H4', 'nominal': 150000}, {'blok': 'H5', 'nominal': 150000}, {'blok': 'H6', 'nominal': 150000},
+    {'blok': 'H7', 'nominal': 150000}, {'blok': 'H8', 'nominal': 150000}, {'blok': 'H9', 'nominal': 150000}, {'blok': 'H10', 'nominal': 150000},
+    {'blok': 'I1', 'nominal': 150000}, {'blok': 'I2', 'nominal': 100000}, {'blok': 'I3', 'nominal': 100000},
+    {'blok': 'I4', 'nominal': 150000}, {'blok': 'I5', 'nominal': 150000},
+    {'blok': 'J1', 'nominal': 150000},
+    {'blok': 'K1', 'nominal': 200000}, {'blok': 'K2', 'nominal': 150000}, {'blok': 'K3', 'nominal': 175000},
+    {'blok': 'K4', 'nominal': 175000}, {'blok': 'K5', 'nominal': 200000},
+    {'blok': 'L1', 'nominal': 200000}, {'blok': 'L2', 'nominal': 100000},
+    {'blok': 'L3', 'nominal': 175000}, {'blok': 'L4', 'nominal': 175000}, {'blok': 'L5', 'nominal': 175000},
+]
+
+BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
+
+def build_iuran_records():
+    """Generate iuran records for all blocks x months from Jan 2025 - Dec 2026 (all status='belum')."""
+    records = []
+    for year in (2025, 2026):
+        for mi, mname in enumerate(BULAN_ID, start=1):
+            for b in BLOK_MASTER:
+                records.append({
+                    'id': str(uuid4()),
+                    'blok': b['blok'],
+                    'warga': f"Warga Blok {b['blok']}",
+                    'bulan': f"{mname} {year}",
+                    'bulan_num': f"{year}-{mi:02d}",
+                    'jumlah': b['nominal'],
+                    'status': 'belum',
+                    'tanggal': '-',
+                    'metode': '-',
+                })
+    return records
+
+# --- Satpam Groups & Jadwal ---
+SATPAM_GROUPS = {
+    'G1': {'nama': 'GROUP 1', 'personel': ['Mang Iki', 'Mang Roni']},
+    'G2': {'nama': 'GROUP 2', 'personel': ['Mang Sandi', 'Mang Ende']},
+    'G3': {'nama': 'GROUP 3', 'personel': ['Mang Ajay', 'Fadil']},
+}
+
+def build_jadwal_satpam():
+    """Generate satpam schedule Aug 1, 2025 - Dec 31, 2026 with rotation:
+    D1-Pagi: G1, D1-Malam: G2, D2-Pagi: G3, D2-Malam: G1, D3-Pagi: G2, D3-Malam: G3, then repeat.
+    """
+    from datetime import date, timedelta
+    records = []
+    start = date(2025, 8, 1)
+    end = date(2026, 12, 31)
+    shift_idx = 0
+    current = start
+    while current <= end:
+        for shift_type in ('pagi', 'malam'):
+            key = ['G1', 'G2', 'G3'][shift_idx % 3]
+            g = SATPAM_GROUPS[key]
+            records.append({
+                'id': str(uuid4()),
+                'tanggal': current.isoformat(),
+                'shift': shift_type,
+                'jam': '07:00 - 18:00' if shift_type == 'pagi' else '18:00 - 07:00',
+                'group_key': key,
+                'group_name': g['nama'],
+                'personel': list(g['personel']),
+                'catatan': '',
+            })
+            shift_idx += 1
+        current += timedelta(days=1)
+    return records
+
 SEED_UMKM = [
     {'id': 'um1', 'nama': 'Warung Bu Nia', 'pemilik': 'Nia Kurniasih', 'kategori': 'Kuliner', 'blok': 'C-08', 'kontak': '0812-3456-7895', 'deskripsi': 'Menjual nasi kuning, gorengan, dan aneka jajanan pasar setiap pagi.', 'image': 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=600'},
     {'id': 'um2', 'nama': 'Laundry Kilat DMR', 'pemilik': 'Siti Rahayu', 'kategori': 'Jasa', 'blok': 'B-05', 'kontak': '0812-3456-7893', 'deskripsi': 'Cuci kering & setrika, selesai 1 hari. Antar jemput gratis di dalam komplek.', 'image': 'https://images.unsplash.com/photo-1610557892470-55d9e80c0bce?w=600'},

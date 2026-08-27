@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import os, uuid, jwt, logging
 
-from seed_data import SEED_USERS, SEED_SETTINGS, SEED_PENGUMUMAN, SEED_IURAN, SEED_KAS, SEED_LAPORAN, SEED_KEGIATAN, SEED_GALERI, SEED_KONTAK, SEED_SURAT, SEED_UMKM
+from seed_data import SEED_USERS, SEED_SETTINGS, SEED_PENGUMUMAN, SEED_KAS, SEED_LAPORAN, SEED_KEGIATAN, SEED_GALERI, SEED_KONTAK, SEED_SURAT, SEED_UMKM, BLOK_MASTER, build_iuran_records, SATPAM_GROUPS, build_jadwal_satpam
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -95,6 +95,10 @@ class IuranPatch(BaseModel):
     status: Optional[str] = None
     tanggal: Optional[str] = None
     metode: Optional[str] = None
+    jumlah: Optional[int] = None
+    bulan: Optional[str] = None
+    warga: Optional[str] = None
+    blok: Optional[str] = None
 
 class LaporanIn(BaseModel):
     title: str
@@ -145,6 +149,24 @@ class KontakIn(BaseModel):
     kategori: str
     icon: str = 'Phone'
 
+class JadwalSatpamPatch(BaseModel):
+    group_key: Optional[str] = None
+    group_name: Optional[str] = None
+    personel: Optional[List[str]] = None
+    catatan: Optional[str] = None
+    shift: Optional[str] = None
+    jam: Optional[str] = None
+    tanggal: Optional[str] = None
+
+class JadwalSatpamIn(BaseModel):
+    tanggal: str
+    shift: str
+    jam: str
+    group_key: str
+    group_name: str
+    personel: List[str]
+    catatan: str = ''
+
 # ---------- helpers ----------
 def _clean(doc: dict) -> dict:
     if doc is None:
@@ -193,8 +215,16 @@ async def seed():
         await db.settings.insert_one({'id': 'app', **SEED_SETTINGS})
     if await db.pengumuman.count_documents({}) == 0:
         await db.pengumuman.insert_many([dict(x) for x in SEED_PENGUMUMAN])
-    if await db.iuran.count_documents({}) == 0:
-        await db.iuran.insert_many([dict(x) for x in SEED_IURAN])
+    if await db.iuran.count_documents({}) < 100:
+        # Regenerate from blok master (Jan 2025 - Dec 2026)
+        await db.iuran.delete_many({})
+        await db.iuran.insert_many(build_iuran_records())
+        logger.info('Iuran records regenerated from BLOK_MASTER')
+    if await db.blok.count_documents({}) == 0:
+        await db.blok.insert_many([{**b, 'id': b['blok']} for b in BLOK_MASTER])
+    if await db.jadwal_satpam.count_documents({}) == 0:
+        await db.jadwal_satpam.insert_many(build_jadwal_satpam())
+        logger.info('Jadwal Satpam seeded (Aug 2025 - Dec 2026)')
     if await db.kas_tx.count_documents({}) == 0:
         await db.kas_tx.insert_many([dict(x) for x in SEED_KAS])
     if await db.laporan.count_documents({}) == 0:
@@ -237,7 +267,14 @@ async def list_users(user=Depends(get_current_user)):
     return [_clean(dict(r)) for r in rows]
 
 @api.post('/users')
-async def create_user(data: UserIn, user=Depends(require_roles('super_admin'))):
+async def create_user(data: UserIn, user=Depends(get_current_user)):
+    # super_admin can create any role; admin can create warga only
+    if user['role'] == 'super_admin':
+        pass
+    elif user['role'] == 'admin' and data.role == 'warga':
+        pass
+    else:
+        raise HTTPException(403, 'Forbidden')
     if await db.users.find_one({'email': data.email}):
         raise HTTPException(400, 'Email sudah terdaftar')
     doc = data.model_dump()
@@ -313,7 +350,7 @@ async def delete_pengumuman(pid: str, user=Depends(require_roles('admin', 'super
 # ---------- IURAN ----------
 @api.get('/iuran')
 async def list_iuran(user=Depends(get_current_user)):
-    rows = await db.iuran.find().to_list(1000)
+    rows = await db.iuran.find().to_list(5000)
     return [_clean(dict(r)) for r in rows]
 
 @api.post('/iuran')
@@ -328,6 +365,23 @@ async def update_iuran(iid: str, data: IuranPatch, user=Depends(require_roles('a
     await db.iuran.update_one({'id': iid}, {'$set': patch})
     r = await db.iuran.find_one({'id': iid})
     return _clean(dict(r))
+
+@api.delete('/iuran/{iid}')
+async def delete_iuran(iid: str, user=Depends(require_roles('super_admin'))):
+    await db.iuran.delete_one({'id': iid})
+    return {'ok': True}
+
+@api.post('/iuran/generate')
+async def generate_iuran(user=Depends(require_roles('super_admin'))):
+    await db.iuran.delete_many({})
+    records = build_iuran_records()
+    await db.iuran.insert_many(records)
+    return {'ok': True, 'count': len(records)}
+
+@api.get('/blok')
+async def list_blok():
+    rows = await db.blok.find().to_list(500)
+    return [_clean(dict(r)) for r in rows]
 
 # ---------- KAS ----------
 @api.get('/kas')
@@ -448,6 +502,45 @@ async def create_kontak(data: KontakIn, user=Depends(require_roles('admin', 'sup
 async def delete_kontak(kid: str, user=Depends(require_roles('admin', 'super_admin'))):
     await db.kontak.delete_one({'id': kid})
     return {'ok': True}
+
+# ---------- JADWAL SATPAM ----------
+@api.get('/satpam/groups')
+async def get_satpam_groups():
+    return SATPAM_GROUPS
+
+@api.get('/jadwal-satpam')
+async def list_jadwal_satpam(bulan: Optional[str] = None):
+    """bulan format: YYYY-MM (e.g., 2025-08). If not provided returns all."""
+    q = {}
+    if bulan:
+        q = {'tanggal': {'$regex': f'^{bulan}'}}
+    rows = await db.jadwal_satpam.find(q).sort('tanggal', 1).to_list(2000)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/jadwal-satpam')
+async def create_jadwal_satpam(data: JadwalSatpamIn, user=Depends(require_roles('admin', 'super_admin'))):
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4())}
+    await db.jadwal_satpam.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.put('/jadwal-satpam/{sid}')
+async def update_jadwal_satpam(sid: str, data: JadwalSatpamPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    await db.jadwal_satpam.update_one({'id': sid}, {'$set': patch})
+    r = await db.jadwal_satpam.find_one({'id': sid})
+    return _clean(dict(r))
+
+@api.delete('/jadwal-satpam/{sid}')
+async def delete_jadwal_satpam(sid: str, user=Depends(require_roles('super_admin'))):
+    await db.jadwal_satpam.delete_one({'id': sid})
+    return {'ok': True}
+
+@api.post('/jadwal-satpam/generate')
+async def regenerate_jadwal_satpam(user=Depends(require_roles('super_admin'))):
+    await db.jadwal_satpam.delete_many({})
+    records = build_jadwal_satpam()
+    await db.jadwal_satpam.insert_many(records)
+    return {'ok': True, 'count': len(records)}
 
 app.include_router(api)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=['*'], allow_methods=['*'], allow_headers=['*'])

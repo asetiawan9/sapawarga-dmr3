@@ -5,7 +5,7 @@ import { MENU_ROLES } from "../mock/mock";
 import WIBClock from "../components/WIBClock";
 import {
   LayoutDashboard, Megaphone, Wallet, Users, AlertTriangle, CalendarDays, Image, FileText, Store,
-  PhoneCall, Settings, UserCog, LogOut, ChevronLeft, Menu, PiggyBank, Bell
+  PhoneCall, Settings, UserCog, LogOut, ChevronLeft, Menu, PiggyBank, Bell, ShieldCheck
 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Avatar, AvatarFallback } from "../components/ui/avatar";
@@ -19,6 +19,7 @@ const MENU = [
   { key: "data-warga", to: "/data-warga", label: "Data Warga", icon: Users },
   { key: "laporan", to: "/laporan", label: "Laporan Kejadian", icon: AlertTriangle },
   { key: "kegiatan", to: "/kegiatan", label: "Kegiatan", icon: CalendarDays },
+  { key: "jadwal-satpam", to: "/jadwal-satpam", label: "Jadwal Satpam", icon: ShieldCheck },
   { key: "galeri", to: "/galeri", label: "Galeri", icon: Image },
   { key: "surat", to: "/surat", label: "Surat Menyurat", icon: FileText },
   { key: "umkm", to: "/umkm", label: "UMKM Warga", icon: Store },

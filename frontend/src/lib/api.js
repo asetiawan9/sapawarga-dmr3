@@ -38,10 +38,13 @@ export const pengumumanAPI = {
   remove: (id) => API.delete(`/pengumuman/${id}`).then((r) => r.data),
 };
 export const iuranAPI = {
-  list: () => API.get("/iuran").then((r) => r.data),
+  list: (params) => API.get("/iuran", { params }).then((r) => r.data),
   create: (data) => API.post("/iuran", data).then((r) => r.data),
   update: (id, data) => API.put(`/iuran/${id}`, data).then((r) => r.data),
+  remove: (id) => API.delete(`/iuran/${id}`).then((r) => r.data),
+  generate: () => API.post("/iuran/generate").then((r) => r.data),
 };
+export const blokAPI = { list: () => API.get("/blok").then((r) => r.data) };
 export const kasAPI = {
   get: () => API.get("/kas").then((r) => r.data),
   addTx: (data) => API.post("/kas/transaksi", data).then((r) => r.data),
@@ -56,3 +59,9 @@ export const galeriAPI = { list: () => API.get("/galeri").then((r) => r.data), c
 export const suratAPI = { list: () => API.get("/surat").then((r) => r.data), create: (d) => API.post("/surat", d).then((r) => r.data), update: (id, d) => API.put(`/surat/${id}`, d).then((r) => r.data) };
 export const umkmAPI = { list: () => API.get("/umkm").then((r) => r.data), create: (d) => API.post("/umkm", d).then((r) => r.data), remove: (id) => API.delete(`/umkm/${id}`).then((r) => r.data) };
 export const kontakAPI = { list: () => API.get("/kontak").then((r) => r.data), create: (d) => API.post("/kontak", d).then((r) => r.data), remove: (id) => API.delete(`/kontak/${id}`).then((r) => r.data) };
+export const satpamAPI = {
+  groups: () => API.get("/satpam/groups").then((r) => r.data),
+  list: (bulan) => API.get("/jadwal-satpam", { params: bulan ? { bulan } : {} }).then((r) => r.data),
+  update: (id, data) => API.put(`/jadwal-satpam/${id}`, data).then((r) => r.data),
+  generate: () => API.post("/jadwal-satpam/generate").then((r) => r.data),
+};
