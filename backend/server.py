@@ -11,7 +11,7 @@ from pathlib import Path
 import os, uuid, jwt, logging
 
 from seed_data import SEED_USERS, SEED_SETTINGS, SEED_PENGUMUMAN, SEED_KAS, SEED_LAPORAN, SEED_KEGIATAN, SEED_GALERI, SEED_KONTAK, SEED_SURAT, SEED_UMKM, BLOK_MASTER, build_iuran_records, SATPAM_GROUPS, build_jadwal_satpam, SEED_SATPAM_PERSONEL
-from fonnte import fonnte_send, normalize_id_phone, build_reminder_message, now_utc
+from fonnte import fonnte_send, normalize_id_phone, build_reminder_message, render_reminder_template, build_reminder_context, DEFAULT_REMINDER_TEMPLATE, now_utc
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -99,6 +99,7 @@ class SettingsIn(BaseModel):
     bankName: Optional[str] = None
     bankAccount: Optional[str] = None
     bankHolder: Optional[str] = None
+    reminderTemplate: Optional[str] = None
 
 class WargaInfoIn(BaseModel):
     blok: str
@@ -690,13 +691,21 @@ async def _send_iuran_reminder(blok: str, bulan: str, actor: str = 'system', for
     except ValueError as e:
         return {'ok': False, 'blok': blok, 'bulan': bulan, 'error': str(e)}
 
-    # Compose message using app settings
+    # Compose message using app settings + custom template
     s = await db.settings.find_one({'id': 'app'}) or {}
     app_name = s.get('appName') or 'WARGA RT DM RESIDENCE'
-    bank_info = ''
-    if s.get('bankName') and s.get('bankAccount'):
-        bank_info = f"🏦 *{s.get('bankName')}*\nNo. Rek: *{s.get('bankAccount')}*\na.n. {s.get('bankHolder','')}"
-    msg = build_reminder_message(app_name, blok, bulan, int(iuran.get('jumlah', 0)), bank_info)
+    ctx = build_reminder_context(
+        app_name=app_name,
+        blok=blok,
+        bulan=bulan,
+        jumlah=int(iuran.get('jumlah', 0)),
+        nama=(winfo or {}).get('nama', ''),
+        bank_name=s.get('bankName', ''),
+        bank_account=s.get('bankAccount', ''),
+        bank_holder=s.get('bankHolder', ''),
+    )
+    template = s.get('reminderTemplate') or DEFAULT_REMINDER_TEMPLATE
+    msg = render_reminder_template(template, ctx)
 
     # Send via Fonnte (or dry-run)
     result = await fonnte_send(phone, msg)
@@ -786,6 +795,45 @@ async def reminder_device_status(user=Depends(require_roles('admin', 'super_admi
         }
     except Exception as e:
         return {'ok': False, 'error': str(e)}
+
+class ReminderTemplatePreviewIn(BaseModel):
+    template: str
+    blok: str = 'A5'
+    bulan: str = 'Agustus 2026'
+    jumlah: int = 150000
+    nama: str = 'Warga'
+
+REMINDER_PLACEHOLDERS = [
+    {'key': 'appName', 'label': 'Nama Aplikasi', 'example': 'WARGA RT DM RESIDENCE'},
+    {'key': 'blok', 'label': 'Kode Blok', 'example': 'A5'},
+    {'key': 'bulan', 'label': 'Periode Bulan', 'example': 'Agustus 2026'},
+    {'key': 'jumlah', 'label': 'Nominal (terformat)', 'example': 'Rp 150.000'},
+    {'key': 'jumlahAngka', 'label': 'Nominal (angka)', 'example': '150000'},
+    {'key': 'nama', 'label': 'Nama Warga', 'example': 'Bpk. Budi'},
+    {'key': 'bankName', 'label': 'Nama Bank', 'example': 'Bank Syariah Indonesia (BSI)'},
+    {'key': 'bankAccount', 'label': 'No. Rekening', 'example': '7090123456'},
+    {'key': 'bankHolder', 'label': 'Atas Nama Rek.', 'example': 'Warga RT DMR'},
+]
+
+@api.get('/iuran/reminder/template')
+async def get_reminder_template(user=Depends(require_roles('admin', 'super_admin'))):
+    s = await db.settings.find_one({'id': 'app'}) or {}
+    return {
+        'template': s.get('reminderTemplate') or DEFAULT_REMINDER_TEMPLATE,
+        'default': DEFAULT_REMINDER_TEMPLATE,
+        'placeholders': REMINDER_PLACEHOLDERS,
+        'is_custom': bool(s.get('reminderTemplate')),
+    }
+
+@api.post('/iuran/reminder/template/preview')
+async def preview_reminder_template(data: ReminderTemplatePreviewIn, user=Depends(require_roles('admin', 'super_admin'))):
+    s = await db.settings.find_one({'id': 'app'}) or {}
+    ctx = build_reminder_context(
+        app_name=s.get('appName') or 'WARGA RT DM RESIDENCE',
+        blok=data.blok, bulan=data.bulan, jumlah=data.jumlah, nama=data.nama,
+        bank_name=s.get('bankName', ''), bank_account=s.get('bankAccount', ''), bank_holder=s.get('bankHolder', ''),
+    )
+    return {'preview': render_reminder_template(data.template, ctx)}
 
 @api.get('/blok')
 async def list_blok():

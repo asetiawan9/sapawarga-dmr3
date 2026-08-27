@@ -53,6 +53,8 @@ export const reminderAPI = {
   bulk: (bulan, force = false) => API.post("/iuran/reminder/bulk", { bulan, force }).then((r) => r.data),
   history: (bulan) => API.get("/iuran/reminder/history", { params: bulan ? { bulan } : {} }).then((r) => r.data),
   deviceStatus: () => API.get("/iuran/reminder/device-status").then((r) => r.data),
+  getTemplate: () => API.get("/iuran/reminder/template").then((r) => r.data),
+  previewTemplate: (data) => API.post("/iuran/reminder/template/preview", data).then((r) => r.data),
 };
 export const blokAPI = { list: () => API.get("/blok").then((r) => r.data) };
 export const kasAPI = {

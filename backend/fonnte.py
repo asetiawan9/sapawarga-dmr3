@@ -71,7 +71,7 @@ async def fonnte_send(target: str, message: str) -> dict[str, Any]:
 
 
 def build_reminder_message(app_name: str, blok: str, bulan: str, jumlah: int, bank_info: str = "") -> str:
-    """Compose a friendly WhatsApp reminder message."""
+    """Compose a friendly WhatsApp reminder message (DEFAULT template)."""
     rupiah = f"Rp {jumlah:,}".replace(",", ".")
     lines = [
         f"Halo Warga Blok *{blok}* 🏠",
@@ -88,6 +88,50 @@ def build_reminder_message(app_name: str, blok: str, bulan: str, jumlah: int, ba
     lines.append("_Terima kasih atas kerjasamanya 🙏_")
     lines.append("_Bila sudah bayar, mohon abaikan pesan ini._")
     return "\n".join(lines)
+
+
+# Default template exposed to admin as an editable string with placeholders.
+DEFAULT_REMINDER_TEMPLATE = (
+    "Halo Warga Blok *{blok}* 🏠\n"
+    "\n"
+    "Ini pengingat dari *{appName}*.\n"
+    "Iuran K3/IPL bulan *{bulan}* sebesar *{jumlah}* belum kami terima.\n"
+    "\n"
+    "Mohon segera lakukan pembayaran ke rekening RT.\n"
+    "\n"
+    "🏦 *{bankName}*\n"
+    "No. Rek: *{bankAccount}*\n"
+    "a.n. {bankHolder}\n"
+    "\n"
+    "_Terima kasih atas kerjasamanya 🙏_\n"
+    "_Bila sudah bayar, mohon abaikan pesan ini._"
+)
+
+
+def render_reminder_template(template: str, ctx: dict) -> str:
+    """Substitute {placeholder} tokens in template using ctx. Unknown placeholders are left as-is."""
+    if not template:
+        template = DEFAULT_REMINDER_TEMPLATE
+    out = template
+    for k, v in ctx.items():
+        out = out.replace('{' + k + '}', str(v if v is not None else ''))
+    return out
+
+
+def build_reminder_context(app_name: str, blok: str, bulan: str, jumlah: int, nama: str = "",
+                            bank_name: str = "", bank_account: str = "", bank_holder: str = "") -> dict:
+    rupiah = f"Rp {jumlah:,}".replace(",", ".")
+    return {
+        'appName': app_name or 'WARGA RT DM RESIDENCE',
+        'blok': blok or '',
+        'bulan': bulan or '',
+        'jumlah': rupiah,
+        'jumlahAngka': str(jumlah or 0),
+        'nama': nama or 'Warga',
+        'bankName': bank_name or '',
+        'bankAccount': bank_account or '',
+        'bankHolder': bank_holder or '',
+    }
 
 
 def now_utc() -> datetime:

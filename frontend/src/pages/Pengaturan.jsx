@@ -1,14 +1,16 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { PageHeader } from "./Pengumuman";
-import { Settings, Image as ImageIcon, Palette, Type, RotateCcw, Save } from "lucide-react";
+import { Settings, Image as ImageIcon, Palette, Type, RotateCcw, Save, MessageSquare, Copy, Eye } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { Card, CardContent } from "../components/ui/card";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
+import { Badge } from "../components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
 import { toast } from "sonner";
+import { reminderAPI } from "../lib/api";
 
 const PRESETS = [
   { name: "Emerald & Gold", primary: "#047857", primaryDark: "#065f46", accent: "#f59e0b" },
@@ -42,17 +44,72 @@ const Pengaturan = () => {
   };
   const applyPreset = (p) => setLocal((l) => ({ ...l, primary: p.primary, primaryDark: p.primaryDark, accent: p.accent }));
 
+  // ===== Reminder WhatsApp template =====
+  const [tplState, setTplState] = useState({ template: "", default: "", placeholders: [], is_custom: false, loading: true });
+  const [preview, setPreview] = useState("");
+  const [previewBusy, setPreviewBusy] = useState(false);
+
+  useEffect(() => {
+    reminderAPI.getTemplate()
+      .then((d) => {
+        setTplState({ ...d, loading: false });
+        setLocal((l) => (l.reminderTemplate == null ? { ...l, reminderTemplate: d.template } : l));
+      })
+      .catch(() => setTplState((s) => ({ ...s, loading: false })));
+  }, []);
+
+  const runPreview = async () => {
+    setPreviewBusy(true);
+    try {
+      const r = await reminderAPI.previewTemplate({
+        template: local.reminderTemplate || "",
+        blok: "A5", bulan: "Agustus 2026", jumlah: 150000, nama: "Bpk. Budi",
+      });
+      setPreview(r.preview);
+    } catch { toast.error("Gagal memuat preview"); }
+    finally { setPreviewBusy(false); }
+  };
+
+  const insertPlaceholder = (key) => {
+    const token = `{${key}}`;
+    const el = document.getElementById("reminder-template-textarea");
+    const current = local.reminderTemplate || "";
+    if (el && typeof el.selectionStart === "number") {
+      const start = el.selectionStart, end = el.selectionEnd;
+      const next = current.slice(0, start) + token + current.slice(end);
+      setLocal({ ...local, reminderTemplate: next });
+      setTimeout(() => { el.focus(); el.setSelectionRange(start + token.length, start + token.length); }, 0);
+    } else {
+      setLocal({ ...local, reminderTemplate: current + token });
+    }
+  };
+
+  const copyPlaceholder = (key) => {
+    const token = `{${key}}`;
+    navigator.clipboard?.writeText(token).then(
+      () => toast.success(`${token} disalin`),
+      () => toast.error("Gagal menyalin"),
+    );
+  };
+
+  const resetTemplateToDefault = () => {
+    if (!window.confirm("Kembalikan template pesan ke default?")) return;
+    setLocal({ ...local, reminderTemplate: tplState.default });
+    toast.success("Template dikembalikan ke default (klik Simpan untuk menerapkan)");
+  };
+
   return (
     <div>
       <PageHeader title="Pengaturan Aplikasi" subtitle="Kustomisasi tampilan aplikasi (khusus Super Admin)" icon={Settings}
         action={<div className="flex gap-2"><Button variant="outline" onClick={async () => { await resetTheme(); setLocal(theme); toast.success("Direset ke default"); }}><RotateCcw className="h-4 w-4 mr-1" />Reset</Button><Button className="brand-btn" onClick={save}><Save className="h-4 w-4 mr-1" />Simpan</Button></div>} />
       <Tabs defaultValue="branding">
-        <TabsList className="mb-4">
-          <TabsTrigger value="branding"><ImageIcon className="h-4 w-4 mr-1" />Logo & Icon</TabsTrigger>
-          <TabsTrigger value="hero"><ImageIcon className="h-4 w-4 mr-1" />Gambar Hero</TabsTrigger>
-          <TabsTrigger value="header"><Type className="h-4 w-4 mr-1" />Header & Teks</TabsTrigger>
-          <TabsTrigger value="info"><Type className="h-4 w-4 mr-1" />Info Warga & Footer</TabsTrigger>
-          <TabsTrigger value="theme"><Palette className="h-4 w-4 mr-1" />Tema Warna</TabsTrigger>
+        <TabsList className="mb-4 flex-wrap h-auto">
+          <TabsTrigger value="branding" data-testid="tab-branding"><ImageIcon className="h-4 w-4 mr-1" />Logo & Icon</TabsTrigger>
+          <TabsTrigger value="hero" data-testid="tab-hero"><ImageIcon className="h-4 w-4 mr-1" />Gambar Hero</TabsTrigger>
+          <TabsTrigger value="header" data-testid="tab-header"><Type className="h-4 w-4 mr-1" />Header & Teks</TabsTrigger>
+          <TabsTrigger value="info" data-testid="tab-info"><Type className="h-4 w-4 mr-1" />Info Warga & Footer</TabsTrigger>
+          <TabsTrigger value="theme" data-testid="tab-theme"><Palette className="h-4 w-4 mr-1" />Tema Warna</TabsTrigger>
+          <TabsTrigger value="reminder" data-testid="tab-reminder"><MessageSquare className="h-4 w-4 mr-1" />Template Reminder</TabsTrigger>
         </TabsList>
         <TabsContent value="hero">
           <Card><CardContent className="p-6">
@@ -136,6 +193,75 @@ const Pengaturan = () => {
               <div className="text-white font-bold text-lg" style={{ fontFamily: "Poppins, sans-serif" }}>Preview Tema Warna</div>
               <div className="text-white/80 text-sm mt-1">Gradient primer akan digunakan pada tombol, sidebar aktif, dan header dashboard.</div>
               <button className="mt-3 px-4 py-2 rounded-lg font-semibold text-sm" style={{ background: local.accent, color: "#fff" }}>Tombol Aksen</button>
+            </div>
+          </CardContent></Card>
+        </TabsContent>
+        <TabsContent value="reminder">
+          <Card><CardContent className="p-6 space-y-5">
+            <div className="flex items-start justify-between flex-wrap gap-3">
+              <div>
+                <h3 className="font-bold text-slate-800">Template Pesan Reminder WhatsApp</h3>
+                <p className="text-xs text-slate-500 mt-1">Gunakan placeholder di bawah — sistem akan mengganti otomatis saat mengirim ke tiap blok.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                {tplState.is_custom ? <Badge className="bg-emerald-100 text-emerald-800">Kustom</Badge> : <Badge variant="secondary" className="bg-slate-100 text-slate-700">Default</Badge>}
+                <Button variant="outline" size="sm" onClick={resetTemplateToDefault} data-testid="reminder-template-reset"><RotateCcw className="h-3.5 w-3.5 mr-1" />Kembali ke Default</Button>
+              </div>
+            </div>
+
+            <div>
+              <Label className="text-xs font-semibold uppercase text-slate-600">Placeholder Tersedia (klik untuk sisipkan)</Label>
+              <div className="flex flex-wrap gap-2 mt-2">
+                {tplState.placeholders.map((p) => (
+                  <button
+                    key={p.key}
+                    type="button"
+                    onClick={() => insertPlaceholder(p.key)}
+                    onContextMenu={(e) => { e.preventDefault(); copyPlaceholder(p.key); }}
+                    title={`Contoh: ${p.example} — klik kanan untuk copy`}
+                    className="group flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-mono text-emerald-900 transition"
+                    data-testid={`placeholder-${p.key}`}
+                  >
+                    <span className="font-bold">{`{${p.key}}`}</span>
+                    <span className="text-emerald-700/70 font-sans">— {p.label}</span>
+                    <Copy className="h-3 w-3 opacity-0 group-hover:opacity-60" />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <Label>Isi Template Pesan</Label>
+              <Textarea
+                id="reminder-template-textarea"
+                rows={12}
+                value={local.reminderTemplate || ""}
+                onChange={(e) => setLocal({ ...local, reminderTemplate: e.target.value })}
+                className="font-mono text-sm mt-1"
+                placeholder="Halo Warga Blok {blok}, ..."
+                data-testid="reminder-template-textarea"
+              />
+              <div className="mt-2 text-xs text-slate-500">
+                Tips WhatsApp formatting: <code className="bg-slate-100 px-1 rounded">*tebal*</code>, <code className="bg-slate-100 px-1 rounded">_miring_</code>, <code className="bg-slate-100 px-1 rounded">~coret~</code>, gunakan enter untuk baris baru.
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <Label className="text-xs font-semibold uppercase text-slate-600">Preview Pesan (contoh Blok A5, Agustus 2026, Rp 150.000)</Label>
+                <Button variant="outline" size="sm" onClick={runPreview} disabled={previewBusy} data-testid="reminder-preview-btn"><Eye className="h-3.5 w-3.5 mr-1" />{previewBusy ? "Memuat..." : "Refresh Preview"}</Button>
+              </div>
+              <div className="rounded-xl border-2 border-dashed border-emerald-200 bg-emerald-50/40 p-4">
+                {preview ? (
+                  <div className="whitespace-pre-wrap text-sm text-slate-800 font-mono" data-testid="reminder-preview-panel">{preview}</div>
+                ) : (
+                  <div className="text-xs text-slate-500 italic">Klik "Refresh Preview" untuk melihat contoh pesan.</div>
+                )}
+              </div>
+            </div>
+
+            <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+              <b>Catatan:</b> Template akan tersimpan saat Anda klik tombol <b>Simpan</b> di kanan atas. Perubahan berlaku untuk pengiriman berikutnya (baik manual maupun otomatis 1–10 tiap bulan).
             </div>
           </CardContent></Card>
         </TabsContent>
