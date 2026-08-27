@@ -26,11 +26,29 @@ export const AppProvider = ({ children }) => {
     document.documentElement.style.setProperty("--brand-primary", theme.primary);
     document.documentElement.style.setProperty("--brand-primary-dark", theme.primaryDark);
     document.documentElement.style.setProperty("--brand-accent", theme.accent);
+    // Favicon
     const link = document.querySelector("link[rel~='icon']") || document.createElement("link");
     link.rel = "icon";
     link.href = theme.favicon;
     document.head.appendChild(link);
     document.title = theme.appName || "WARGA RT DM RESIDENCE";
+    // Update Open Graph meta tags dynamically so shared links show latest branding
+    const setMeta = (attr, key, val) => {
+      if (!val) return;
+      let el = document.querySelector(`meta[${attr}="${key}"]`);
+      if (!el) { el = document.createElement("meta"); el.setAttribute(attr, key); document.head.appendChild(el); }
+      el.setAttribute("content", val);
+    };
+    const ogImg = theme.heroImage || theme.logo;
+    const desc = `Platform Digital Sapa Warga DM Residence Garut. ${theme.appTagline || ""}. Founder & Development by. Indra Arica, SE, MM`;
+    setMeta("property", "og:title", `${theme.appName} — ${theme.appTagline}`);
+    setMeta("property", "og:description", desc);
+    setMeta("property", "og:image", ogImg);
+    setMeta("property", "og:site_name", theme.appName);
+    setMeta("name", "twitter:title", `${theme.appName} — ${theme.appTagline}`);
+    setMeta("name", "twitter:description", desc);
+    setMeta("name", "twitter:image", ogImg);
+    setMeta("name", "description", desc);
   }, [theme]);
 
   // Bootstrap: fetch settings + verify auth

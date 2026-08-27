@@ -96,7 +96,9 @@ const LoginPage = () => {
             <span className="text-amber-300">Warga DM Residence</span><br />
             lebih <span className="text-emerald-300">mudah & transparan</span>.
           </h1>
-          <p className="mt-5 text-slate-200/90 max-w-xl leading-relaxed">{theme.welcomeText}</p>
+          <p className="mt-3 text-amber-200 font-semibold text-sm md:text-base tracking-wide">Platform Digital Sapa Warga DM Residence Garut</p>
+          <p className="mt-2 text-slate-200/90 max-w-xl leading-relaxed">{theme.welcomeText}</p>
+          <p className="mt-3 text-xs text-slate-300/80 italic">Founder & Development by. Indra Arica, SE, MM</p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button onClick={() => setLoginOpen(true)} className="bg-emerald-500 hover:bg-emerald-600 text-white font-semibold h-12 px-6 shadow-xl"><LogIn className="h-4 w-4 mr-2" />Masuk ke Akun</Button>
             <a href="#info" className="inline-flex items-center gap-2 rounded-md h-12 px-6 border border-white/40 text-white font-semibold hover:bg-white/10 transition">Lihat Info Warga <ArrowRight className="h-4 w-4" /></a>
