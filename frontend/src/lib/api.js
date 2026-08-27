@@ -48,6 +48,12 @@ export const iuranAPI = {
   generate: () => API.post("/iuran/generate").then((r) => r.data),
   syncFromKas: () => API.post("/iuran/sync-from-kas").then((r) => r.data),
 };
+export const reminderAPI = {
+  send: (blok, bulan) => API.post("/iuran/reminder/send", { blok, bulan }).then((r) => r.data),
+  bulk: (bulan, force = false) => API.post("/iuran/reminder/bulk", { bulan, force }).then((r) => r.data),
+  history: (bulan) => API.get("/iuran/reminder/history", { params: bulan ? { bulan } : {} }).then((r) => r.data),
+  deviceStatus: () => API.get("/iuran/reminder/device-status").then((r) => r.data),
+};
 export const blokAPI = { list: () => API.get("/blok").then((r) => r.data) };
 export const kasAPI = {
   get: (bulan) => API.get("/kas", { params: bulan ? { bulan } : {} }).then((r) => r.data),

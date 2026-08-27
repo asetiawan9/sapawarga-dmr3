@@ -11,6 +11,7 @@ from pathlib import Path
 import os, uuid, jwt, logging
 
 from seed_data import SEED_USERS, SEED_SETTINGS, SEED_PENGUMUMAN, SEED_KAS, SEED_LAPORAN, SEED_KEGIATAN, SEED_GALERI, SEED_KONTAK, SEED_SURAT, SEED_UMKM, BLOK_MASTER, build_iuran_records, SATPAM_GROUPS, build_jadwal_satpam, SEED_SATPAM_PERSONEL
+from fonnte import fonnte_send, normalize_id_phone, build_reminder_message, now_utc
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -164,6 +165,14 @@ class IuranPatch(BaseModel):
     bulan: Optional[str] = None
     warga: Optional[str] = None
     blok: Optional[str] = None
+
+class ReminderSendIn(BaseModel):
+    blok: str
+    bulan: str  # e.g. "Agustus 2026"
+
+class ReminderBulkIn(BaseModel):
+    bulan: str
+    force: bool = False  # if False, skip bloks already messaged this bulan
 
 class LaporanIn(BaseModel):
     title: str
@@ -355,6 +364,11 @@ async def seed():
         await db.surat.insert_many([dict(x) for x in SEED_SURAT])
     if await db.umkm.count_documents({}) == 0:
         await db.umkm.insert_many([dict(x) for x in SEED_UMKM])
+    # Unique index on reminder_sends: prevent double-sending per (blok, bulan)
+    try:
+        await db.reminder_sends.create_index([('blok', 1), ('bulan', 1)], unique=True)
+    except Exception as e:
+        logger.warning(f'reminder_sends index: {e}')
     logger.info('Seed check complete')
 
 # ---------- AUTH ----------
@@ -647,6 +661,131 @@ async def generate_iuran(user=Depends(require_roles('super_admin'))):
     records = build_iuran_records()
     await db.iuran.insert_many(records)
     return {'ok': True, 'count': len(records)}
+
+# ---------- REMINDER IURAN (Fonnte WhatsApp) ----------
+async def _send_iuran_reminder(blok: str, bulan: str, actor: str = 'system', force: bool = False) -> dict:
+    """Send WA reminder for one blok+bulan. Idempotent per (blok, bulan) unless force=True.
+    Returns {'ok': bool, 'blok', 'bulan', 'phone'?, 'error'?, 'already_sent'?, 'raw'?}
+    """
+    # Skip if already lunas
+    iuran = await db.iuran.find_one({'blok': blok, 'bulan': bulan})
+    if not iuran:
+        return {'ok': False, 'blok': blok, 'bulan': bulan, 'error': 'iuran record not found'}
+    if iuran.get('status') == 'lunas':
+        return {'ok': False, 'blok': blok, 'bulan': bulan, 'error': 'sudah lunas, tidak perlu reminder'}
+
+    # Idempotency: skip if already sent successfully this bulan (unless force)
+    if not force:
+        existing = await db.reminder_sends.find_one({'blok': blok, 'bulan': bulan, 'status': 'sent'})
+        if existing:
+            return {'ok': False, 'blok': blok, 'bulan': bulan, 'error': 'reminder sudah pernah dikirim bulan ini', 'already_sent': True}
+
+    # Get phone from warga_info
+    winfo = await db.warga_info.find_one({'blok': blok})
+    phone_raw = (winfo or {}).get('phone', '').strip()
+    if not phone_raw:
+        return {'ok': False, 'blok': blok, 'bulan': bulan, 'error': 'nomor WhatsApp warga belum diisi di Data Warga'}
+    try:
+        phone = normalize_id_phone(phone_raw)
+    except ValueError as e:
+        return {'ok': False, 'blok': blok, 'bulan': bulan, 'error': str(e)}
+
+    # Compose message using app settings
+    s = await db.settings.find_one({'id': 'app'}) or {}
+    app_name = s.get('appName') or 'WARGA RT DM RESIDENCE'
+    bank_info = ''
+    if s.get('bankName') and s.get('bankAccount'):
+        bank_info = f"🏦 *{s.get('bankName')}*\nNo. Rek: *{s.get('bankAccount')}*\na.n. {s.get('bankHolder','')}"
+    msg = build_reminder_message(app_name, blok, bulan, int(iuran.get('jumlah', 0)), bank_info)
+
+    # Send via Fonnte (or dry-run)
+    result = await fonnte_send(phone, msg)
+
+    # Log to reminder_sends
+    record = {
+        'id': str(uuid.uuid4()),
+        'blok': blok,
+        'bulan': bulan,
+        'phone': phone,
+        'status': 'sent' if result['ok'] else 'failed',
+        'error': result.get('error'),
+        'raw': result.get('raw'),
+        'actor': actor,
+        'created_at': now_utc().isoformat(),
+    }
+    try:
+        # If a prior record exists, upsert (force=True path or retry after failure)
+        await db.reminder_sends.update_one(
+            {'blok': blok, 'bulan': bulan},
+            {'$set': record},
+            upsert=True,
+        )
+    except Exception as e:
+        logger.warning(f'reminder_sends log write failed: {e}')
+
+    out = {'ok': result['ok'], 'blok': blok, 'bulan': bulan, 'phone': phone}
+    if not result['ok']:
+        out['error'] = result.get('error')
+    return out
+
+
+@api.post('/iuran/reminder/send')
+async def send_reminder(data: ReminderSendIn, user=Depends(require_roles('admin', 'super_admin'))):
+    return await _send_iuran_reminder(data.blok, data.bulan, actor=user.get('email', 'admin'), force=True)
+
+
+@api.post('/iuran/reminder/bulk')
+async def send_reminder_bulk(data: ReminderBulkIn, user=Depends(require_roles('admin', 'super_admin'))):
+    """Send reminder to ALL blok with status 'belum' for the given bulan."""
+    belum = await db.iuran.find({'bulan': data.bulan, 'status': 'belum'}).to_list(500)
+    sent, skipped, failed = [], [], []
+    for row in belum:
+        blok = row.get('blok')
+        r = await _send_iuran_reminder(blok, data.bulan, actor=user.get('email', 'admin'), force=data.force)
+        if r['ok']:
+            sent.append(blok)
+        elif r.get('already_sent'):
+            skipped.append({'blok': blok, 'reason': 'already sent'})
+        else:
+            failed.append({'blok': blok, 'reason': r.get('error')})
+    return {'ok': True, 'bulan': data.bulan, 'total': len(belum), 'sent': sent, 'skipped': skipped, 'failed': failed}
+
+
+@api.get('/iuran/reminder/history')
+async def reminder_history(bulan: Optional[str] = None, user=Depends(require_roles('admin', 'super_admin'))):
+    q = {}
+    if bulan:
+        q['bulan'] = bulan
+    rows = await db.reminder_sends.find(q).sort('created_at', -1).to_list(1000)
+    return [_clean(dict(r)) for r in rows]
+
+@api.get('/iuran/reminder/device-status')
+async def reminder_device_status(user=Depends(require_roles('admin', 'super_admin'))):
+    """Cek status device Fonnte (connected/disconnect, quota, expired)."""
+    import httpx as _httpx
+    token = os.environ.get('FONNTE_TOKEN', '')
+    if not token:
+        return {'ok': False, 'error': 'FONNTE_TOKEN belum diset di .env'}
+    try:
+        async with _httpx.AsyncClient(timeout=_httpx.Timeout(10.0)) as http:
+            r = await http.post('https://api.fonnte.com/device', headers={'Authorization': token})
+        d = r.json()
+        if d.get('status') is not True:
+            return {'ok': False, 'error': d.get('reason', 'unknown'), 'raw': d}
+        return {
+            'ok': True,
+            'device': d.get('device'),
+            'name': d.get('name'),
+            'device_status': d.get('device_status'),
+            'connected': d.get('device_status') == 'connect',
+            'quota': d.get('quota'),
+            'messages': d.get('messages'),
+            'package': d.get('package'),
+            'expired': d.get('expired'),
+            'dry_run': os.environ.get('FONNTE_DRY_RUN', 'false').lower() == 'true',
+        }
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
 
 @api.get('/blok')
 async def list_blok():
@@ -970,6 +1109,49 @@ async def regenerate_jadwal_satpam(user=Depends(require_roles('super_admin'))):
     await db.jadwal_satpam.insert_many(records)
     return {'ok': True, 'count': len(records)}
 
+# ---------- SCHEDULER: Auto-send reminder Iuran 1-10 setiap bulan ----------
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+BULAN_ID_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
+_scheduler: Optional[AsyncIOScheduler] = None
+
+async def _cron_send_reminders():
+    """Runs daily 09:00 WIB on day-of-month 1-10. Sends reminders to all 'belum' bloks for current month."""
+    try:
+        import pytz
+        wib = pytz.timezone('Asia/Jakarta')
+        now = datetime.now(wib)
+    except Exception:
+        now = datetime.utcnow()
+    bulan = f'{BULAN_ID_NAMES[now.month - 1]} {now.year}'
+    belum = await db.iuran.find({'bulan': bulan, 'status': 'belum'}).to_list(500)
+    logger.info(f'[cron] Auto-reminder run for {bulan}: {len(belum)} blok belum bayar')
+    for row in belum:
+        r = await _send_iuran_reminder(row.get('blok'), bulan, actor='scheduler', force=False)
+        # Small delay to avoid Fonnte burst throttling
+        import asyncio as _a
+        await _a.sleep(1.5)
+        if not r['ok'] and not r.get('already_sent'):
+            logger.info(f'[cron] skip {row.get("blok")}: {r.get("error")}')
+
+@app.on_event('startup')
+async def start_scheduler():
+    global _scheduler
+    if _scheduler is not None:
+        return
+    _scheduler = AsyncIOScheduler(timezone='Asia/Jakarta')
+    _scheduler.add_job(
+        _cron_send_reminders,
+        'cron',
+        day='1-10',
+        hour=9,
+        minute=0,
+        id='auto_reminder_iuran',
+        replace_existing=True,
+    )
+    _scheduler.start()
+    logger.info('APScheduler started: auto-reminder daily 09:00 WIB, day 1-10')
+
 app.include_router(api)
 _cors_kwargs = dict(
     allow_credentials=True,
@@ -984,4 +1166,8 @@ else:
 
 @app.on_event('shutdown')
 async def shutdown():
+    global _scheduler
+    if _scheduler is not None:
+        try: _scheduler.shutdown(wait=False)
+        except Exception: pass
     client.close()

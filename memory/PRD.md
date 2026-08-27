@@ -42,9 +42,12 @@ User's preferred language: **Indonesian (ID)** — respond in Indonesian.
 - Add rate limiting to `/auth/login` (brute-force protection).
 - Retire the legacy Bearer/localStorage path after all clients confirmed migrated.
 
-### P1 — Reminder Iuran (BLOCKED)
-- Send monthly WhatsApp/Notification reminders on 1st–10th of each month.
-- Blocked on: user to pick provider (Fonnte / Wablas / Mock). Currently **skipped**.
+### P1 — Reminder Iuran (**DONE — Feb 2026**)
+- Fonnte WhatsApp integrated (POST /iuran/reminder/send, /iuran/reminder/bulk, /iuran/reminder/history, /iuran/reminder/device-status).
+- APScheduler runs daily 09:00 WIB on day 1–10 of each month (cron id `auto_reminder_iuran`).
+- Idempotent per (blok, bulan) via unique index on `reminder_sends`.
+- Frontend Iuran page has: per-row "Send" button (only for `belum`), "Reminder ke Semua" bulk button, "Status WA" dialog showing device connectivity/quota/expired.
+- **Prerequisite for going live**: (a) admin must fill WA number on each blok in Data Warga; (b) Bendahara must scan QR at https://md.fonnte.com to connect the WhatsApp device.
 
 ### P2 — Refactoring (not yet done)
 - Split `server.py` (~978 lines) into `routes/` modules (auth, iuran, kas, users, settings, satpam, laporan, kegiatan).

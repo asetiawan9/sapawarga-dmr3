@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "./Pengumuman";
-import { Wallet, CheckCircle2, XCircle, Search, Edit3, RefreshCw, Trash2, FileSpreadsheet, FileText } from "lucide-react";
+import { Wallet, CheckCircle2, XCircle, Search, Edit3, RefreshCw, Trash2, FileSpreadsheet, FileText, Bell, Send, AlertCircle } from "lucide-react";
 import { Card, CardContent } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
@@ -10,7 +10,7 @@ import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "../components/ui/dialog";
 import { toast } from "sonner";
 import { useApp } from "../context/AppContext";
-import { iuranAPI, kasAPI } from "../lib/api";
+import { iuranAPI, kasAPI, reminderAPI } from "../lib/api";
 import { getWIBParts } from "../components/WIBClock";
 import { exportToExcel, exportToPDF } from "../lib/exportUtils";
 
@@ -164,16 +164,66 @@ const Iuran = () => {
     toast.success("PDF diunduh");
   };
 
+  // ===== WhatsApp Reminder (Fonnte) =====
+  const [reminderBusy, setReminderBusy] = useState(null); // holds id being sent
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [deviceOpen, setDeviceOpen] = useState(false);
+  const [device, setDevice] = useState(null);
+
+  const sendReminder = async (row) => {
+    if (row.status === "lunas") { toast.warning("Sudah lunas, tidak perlu reminder"); return; }
+    if (!window.confirm(`Kirim reminder WhatsApp ke Blok ${row.blok} untuk ${row.bulan}?`)) return;
+    setReminderBusy(row.id);
+    try {
+      const r = await reminderAPI.send(row.blok, row.bulan);
+      if (r.ok) toast.success(`Reminder terkirim ke Blok ${row.blok} (${r.phone})`);
+      else toast.error(`Gagal: ${r.error}`);
+    } catch (e) { toast.error(e.response?.data?.detail || "Gagal kirim"); }
+    finally { setReminderBusy(null); }
+  };
+
+  const sendBulkReminders = async () => {
+    if (bulan === "all") { toast.warning("Pilih bulan spesifik dulu"); return; }
+    if (!window.confirm(`Kirim reminder ke SEMUA blok yang belum bayar ${bulan}?`)) return;
+    setBulkBusy(true);
+    try {
+      const r = await reminderAPI.bulk(bulan, false);
+      const msg = `Total: ${r.total} | Terkirim: ${r.sent.length} | Skip: ${r.skipped.length} | Gagal: ${r.failed.length}`;
+      if (r.failed.length === 0 && r.sent.length > 0) toast.success(msg);
+      else if (r.sent.length > 0) toast.warning(msg);
+      else toast.error(msg);
+      if (r.failed.length > 0) console.warn("Failed reminders:", r.failed);
+    } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
+    finally { setBulkBusy(false); }
+  };
+
+  const checkDevice = async () => {
+    setDeviceOpen(true);
+    setDevice({ loading: true });
+    try {
+      const d = await reminderAPI.deviceStatus();
+      setDevice(d);
+    } catch (e) {
+      setDevice({ ok: false, error: e.response?.data?.detail || "Gagal cek status" });
+    }
+  };
+
   return (
     <div>
       <PageHeader title="Iuran Warga" subtitle="Kelola pembayaran iuran K3/IPL bulanan per blok (auto-sync dari Kas RT)" icon={Wallet}
         action={<div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={exportPDF} data-testid="iuran-export-pdf-btn"><FileText className="h-4 w-4 mr-1" />PDF</Button>
           <Button variant="outline" onClick={exportExcel} data-testid="iuran-export-excel-btn"><FileSpreadsheet className="h-4 w-4 mr-1" />Excel</Button>
-          {(user.role === "admin" || user.role === "super_admin") && <Button variant="outline" onClick={async () => {
-            try { const r = await iuranAPI.syncFromKas(); toast.success(`Sinkronisasi ${r.processed} transaksi kas`); load(); loadKas(); }
-            catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
-          }} data-testid="iuran-sync-kas-btn"><RefreshCw className="h-4 w-4 mr-1" />Sync dari Kas</Button>}
+          {(user.role === "admin" || user.role === "super_admin") && <>
+            <Button variant="outline" onClick={checkDevice} data-testid="iuran-device-status-btn"><AlertCircle className="h-4 w-4 mr-1" />Status WA</Button>
+            <Button variant="outline" onClick={sendBulkReminders} disabled={bulkBusy || bulan === "all"} data-testid="iuran-bulk-reminder-btn" className="border-emerald-300 text-emerald-800 hover:bg-emerald-50">
+              <Bell className="h-4 w-4 mr-1" />{bulkBusy ? "Mengirim..." : "Reminder ke Semua"}
+            </Button>
+            <Button variant="outline" onClick={async () => {
+              try { const r = await iuranAPI.syncFromKas(); toast.success(`Sinkronisasi ${r.processed} transaksi kas`); load(); loadKas(); }
+              catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
+            }} data-testid="iuran-sync-kas-btn"><RefreshCw className="h-4 w-4 mr-1" />Sync dari Kas</Button>
+          </>}
           {user.role === "super_admin" && <Button variant="outline" onClick={regenerate} data-testid="iuran-regenerate-btn"><RefreshCw className="h-4 w-4 mr-1" />Generate Ulang</Button>}
         </div>} />
 
@@ -226,7 +276,8 @@ const Iuran = () => {
                   <td className="p-3 text-slate-600">{i.metode || "-"}</td>
                   <td className="p-3 text-slate-600">{i.tanggal || "-"}</td>
                   <td className="p-3 text-right whitespace-nowrap">
-                    {canEdit && i.status === "belum" && <Button size="sm" className="brand-btn mr-1" onClick={() => quickLunas(i.id)}>Lunas</Button>}
+                    {canEdit && i.status === "belum" && <Button size="sm" className="brand-btn mr-1" onClick={() => quickLunas(i.id)} data-testid={`iuran-mark-lunas-${i.blok}`}>Lunas</Button>}
+                    {canEdit && i.status === "belum" && <Button size="sm" variant="outline" onClick={() => sendReminder(i)} disabled={reminderBusy === i.id} className="mr-1 border-emerald-300 text-emerald-800 hover:bg-emerald-50" data-testid={`iuran-send-reminder-${i.blok}`} title="Kirim reminder WhatsApp"><Send className="h-3.5 w-3.5" /></Button>}
                     {canEdit && <Button size="sm" variant="ghost" onClick={() => openEdit(i)}><Edit3 className="h-4 w-4" /></Button>}
                     {user.role === "super_admin" && <Button size="sm" variant="ghost" onClick={() => remove(i.id)} className="text-red-600 hover:text-red-700"><Trash2 className="h-4 w-4" /></Button>}
                   </td>
@@ -266,6 +317,47 @@ const Iuran = () => {
             <div><Label>Tanggal Bayar</Label><Input type="date" value={editForm.tanggal} onChange={(e) => setEditForm({ ...editForm, tanggal: e.target.value })} /></div>
           </div>
           <DialogFooter><Button variant="outline" onClick={() => setEditOpen(false)}>Batal</Button><Button onClick={saveEdit} className="brand-btn">Simpan</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Device status dialog for Fonnte WhatsApp */}
+      <Dialog open={deviceOpen} onOpenChange={setDeviceOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><AlertCircle className="h-5 w-5 text-emerald-700" />Status Perangkat WhatsApp (Fonnte)</DialogTitle></DialogHeader>
+          {!device && <div className="text-sm text-slate-500 py-6">Memuat...</div>}
+          {device?.loading && <div className="text-sm text-slate-500 py-6">Memeriksa perangkat Fonnte...</div>}
+          {device && !device.loading && device.ok && (
+            <div className="space-y-2 text-sm" data-testid="device-status-panel">
+              <div className="flex items-center gap-2">
+                <Badge className={device.connected ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-700"}>
+                  {device.connected ? "TERSAMBUNG" : "TERPUTUS"}
+                </Badge>
+                {device.dry_run && <Badge variant="secondary" className="bg-amber-100 text-amber-800">DRY_RUN aktif</Badge>}
+              </div>
+              <div className="grid grid-cols-2 gap-3 pt-2">
+                <div><div className="text-xs text-slate-500">Nama Device</div><div className="font-semibold">{device.name}</div></div>
+                <div><div className="text-xs text-slate-500">Nomor WA</div><div className="font-semibold font-mono">{device.device}</div></div>
+                <div><div className="text-xs text-slate-500">Paket</div><div className="font-semibold">{device.package}</div></div>
+                <div><div className="text-xs text-slate-500">Berakhir</div><div className="font-semibold">{device.expired}</div></div>
+                <div><div className="text-xs text-slate-500">Kuota</div><div className="font-semibold">{device.quota}</div></div>
+                <div><div className="text-xs text-slate-500">Pesan Terkirim</div><div className="font-semibold">{device.messages}</div></div>
+              </div>
+              {!device.connected && (
+                <div className="mt-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  <b>Perangkat terputus.</b> Buka <a href="https://md.fonnte.com" target="_blank" rel="noreferrer" className="underline font-semibold">dashboard Fonnte</a>, pilih device, dan scan QR code dari WhatsApp Bendahara untuk menyambungkan.
+                </div>
+              )}
+              <div className="mt-2 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">
+                Reminder otomatis akan dijalankan setiap tanggal <b>1–10</b> pukul <b>09:00 WIB</b> untuk semua blok yang belum bayar bulan berjalan.
+              </div>
+            </div>
+          )}
+          {device && !device.loading && !device.ok && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800">
+              Gagal cek status: {device.error}
+            </div>
+          )}
+          <DialogFooter><Button onClick={() => setDeviceOpen(false)}>Tutup</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
