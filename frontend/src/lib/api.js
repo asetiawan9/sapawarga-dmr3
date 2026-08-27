@@ -46,8 +46,10 @@ export const iuranAPI = {
 };
 export const blokAPI = { list: () => API.get("/blok").then((r) => r.data) };
 export const kasAPI = {
-  get: () => API.get("/kas").then((r) => r.data),
+  get: (bulan) => API.get("/kas", { params: bulan ? { bulan } : {} }).then((r) => r.data),
   addTx: (data) => API.post("/kas/transaksi", data).then((r) => r.data),
+  updateTx: (id, data) => API.put(`/kas/transaksi/${id}`, data).then((r) => r.data),
+  deleteTx: (id) => API.delete(`/kas/transaksi/${id}`).then((r) => r.data),
 };
 export const laporanAPI = {
   list: () => API.get("/laporan").then((r) => r.data),

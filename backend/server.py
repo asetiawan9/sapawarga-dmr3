@@ -113,6 +113,14 @@ class KasTxIn(BaseModel):
     keterangan: str
     jenis: Literal['masuk', 'keluar']
     jumlah: int
+    kategori: str = 'Lainnya'
+
+class KasTxPatch(BaseModel):
+    tanggal: Optional[str] = None
+    keterangan: Optional[str] = None
+    jenis: Optional[str] = None
+    jumlah: Optional[int] = None
+    kategori: Optional[str] = None
 
 class KegiatanIn(BaseModel):
     nama: str
@@ -225,8 +233,19 @@ async def seed():
     if await db.jadwal_satpam.count_documents({}) == 0:
         await db.jadwal_satpam.insert_many(build_jadwal_satpam())
         logger.info('Jadwal Satpam seeded (Aug 2025 - Dec 2026)')
-    if await db.kas_tx.count_documents({}) == 0:
-        await db.kas_tx.insert_many([dict(x) for x in SEED_KAS])
+    if await db.kas_tx.count_documents({}) < 20:
+        # Reseed with detailed Aug 2026 data
+        await db.kas_tx.delete_many({})
+        docs = []
+        for tx in SEED_KAS:
+            d = dict(tx)
+            if 'id' not in d:
+                d['id'] = str(uuid.uuid4())
+            if 'kategori' not in d:
+                d['kategori'] = 'Lainnya'
+            docs.append(d)
+        await db.kas_tx.insert_many(docs)
+        logger.info(f'Kas transactions reseeded: {len(docs)}')
     if await db.laporan.count_documents({}) == 0:
         await db.laporan.insert_many([dict(x) for x in SEED_LAPORAN])
     if await db.kegiatan.count_documents({}) == 0:
@@ -385,19 +404,47 @@ async def list_blok():
 
 # ---------- KAS ----------
 @api.get('/kas')
-async def get_kas(user=Depends(get_current_user)):
-    tx = await db.kas_tx.find().sort('tanggal', -1).to_list(1000)
+async def get_kas(bulan: Optional[str] = None, user=Depends(get_current_user)):
+    """bulan format YYYY-MM. If provided, filter and compute month-only stats."""
+    q = {}
+    if bulan:
+        q = {'tanggal': {'$regex': f'^{bulan}'}}
+    tx = await db.kas_tx.find(q).sort('tanggal', 1).to_list(5000)
     tx = [_clean(dict(t)) for t in tx]
-    saldoAwal = 12500000
+    # Global saldo (all transactions)
+    all_tx = await db.kas_tx.find().to_list(5000)
+    all_masuk = sum(t.get('jumlah', 0) for t in all_tx if t.get('jenis') == 'masuk')
+    all_keluar = sum(t.get('jumlah', 0) for t in all_tx if t.get('jenis') == 'keluar')
+    saldoAkhir = all_masuk - all_keluar
+    # Month stats
     pemasukan = sum(t['jumlah'] for t in tx if t['jenis'] == 'masuk')
     pengeluaran = sum(t['jumlah'] for t in tx if t['jenis'] == 'keluar')
-    return {'saldoAwal': saldoAwal, 'pemasukan': pemasukan, 'pengeluaran': pengeluaran, 'saldoAkhir': saldoAwal + pemasukan - pengeluaran, 'transaksi': tx}
+    saldoAwal = saldoAkhir - (pemasukan - pengeluaran) if bulan else 0
+    return {'saldoAwal': saldoAwal, 'pemasukan': pemasukan, 'pengeluaran': pengeluaran, 'saldoAkhir': saldoAkhir, 'transaksi': tx}
 
 @api.post('/kas/transaksi')
 async def create_kas_tx(data: KasTxIn, user=Depends(require_roles('admin', 'super_admin'))):
     doc = {**data.model_dump(), 'id': str(uuid.uuid4())}
     await db.kas_tx.insert_one(doc)
     return _clean(dict(doc))
+
+@api.put('/kas/transaksi/{tid}')
+async def update_kas_tx(tid: str, data: KasTxPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    if not patch:
+        raise HTTPException(400, 'No changes')
+    r = await db.kas_tx.update_one({'id': tid}, {'$set': patch})
+    if r.matched_count == 0:
+        raise HTTPException(404, 'Not found')
+    doc = await db.kas_tx.find_one({'id': tid})
+    return _clean(dict(doc))
+
+@api.delete('/kas/transaksi/{tid}')
+async def delete_kas_tx(tid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    r = await db.kas_tx.delete_one({'id': tid})
+    if r.deleted_count == 0:
+        raise HTTPException(404, 'Not found')
+    return {'ok': True}
 
 # ---------- LAPORAN ----------
 @api.get('/laporan')
