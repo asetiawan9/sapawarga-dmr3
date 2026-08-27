@@ -53,6 +53,7 @@ async def fonnte_send(target: str, message: str) -> dict[str, Any]:
         "message": (None, message),
         "countryCode": (None, "62"),
     }
+    data: dict = {}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(FONNTE_TIMEOUT)) as http:
             resp = await http.post(FONNTE_URL, headers={"Authorization": token}, files=form)

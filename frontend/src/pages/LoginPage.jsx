@@ -265,15 +265,15 @@ const LoginPage = () => {
             </div>
             {summary?.sponsors?.length ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3" data-testid="sponsor-grid">
-                {summary.sponsors.map((sp, i) => {
+                {summary.sponsors.map((sp) => {
                   const inner = <>
                     <img src={sp.logo} alt={sp.nama} className="max-h-16 max-w-full object-contain" onError={(e) => { e.currentTarget.style.display = "none"; }} />
                     <div className="mt-2 text-[11px] font-semibold text-slate-700 text-center truncate w-full">{sp.nama}</div>
                   </>;
                   const cls = "flex flex-col items-center justify-center h-28 rounded-xl border border-slate-200 bg-white hover:border-emerald-300 hover:shadow-md transition p-3";
                   return sp.url
-                    ? <a key={i} href={sp.url} target="_blank" rel="noreferrer" className={cls}>{inner}</a>
-                    : <div key={i} className={cls}>{inner}</div>;
+                    ? <a key={sp.nama} href={sp.url} target="_blank" rel="noreferrer" className={cls}>{inner}</a>
+                    : <div key={sp.nama} className={cls}>{inner}</div>;
                 })}
               </div>
             ) : (

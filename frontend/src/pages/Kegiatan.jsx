@@ -143,7 +143,7 @@ const Kegiatan = () => {
               <Label>Galeri Foto Kegiatan</Label>
               <div className="grid grid-cols-4 gap-2 mt-2">
                 {form.photos.map((p, i) => (
-                  <div key={i} className="relative group aspect-square rounded-md overflow-hidden border">
+                  <div key={`${p.slice(0, 40)}-${i}`} className="relative group aspect-square rounded-md overflow-hidden border">
                     <img src={p} alt={`foto ${i + 1}`} className="w-full h-full object-cover" />
                     <button onClick={() => removePhoto(i)} className="absolute top-1 right-1 h-6 w-6 rounded-full bg-red-600 text-white grid place-items-center opacity-0 group-hover:opacity-100 transition" title="Hapus foto"><X className="h-3.5 w-3.5" /></button>
                   </div>
@@ -174,7 +174,7 @@ const Kegiatan = () => {
               </div>
               <div className="flex gap-2 mt-3 overflow-x-auto scrollbar-thin pb-1">
                 {[galleryOpen.image, ...(galleryOpen.photos || [])].filter(Boolean).map((p, i) => (
-                  <button key={i} onClick={() => setGalleryIndex(i)} className={`h-16 w-20 shrink-0 rounded-md overflow-hidden border-2 transition ${galleryIndex === i ? "border-emerald-500" : "border-transparent hover:border-emerald-300"}`}>
+                  <button key={`${p.slice(0, 40)}-${i}`} onClick={() => setGalleryIndex(i)} className={`h-16 w-20 shrink-0 rounded-md overflow-hidden border-2 transition ${galleryIndex === i ? "border-emerald-500" : "border-transparent hover:border-emerald-300"}`}>
                     <img src={p} alt="" className="w-full h-full object-cover" />
                   </button>
                 ))}

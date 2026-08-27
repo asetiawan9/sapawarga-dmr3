@@ -16,7 +16,9 @@ load_dotenv(ROOT_DIR / ".env")
 MONGO_URL = os.environ["MONGO_URL"]
 DB_NAME = os.environ["DB_NAME"]
 
-NEW_PASSWORD = "#Admin@2026#"
+# Password to set: env override wins, otherwise fallback to a literal for one-off local use.
+# Set via: NEW_SUPER_ADMIN_PASSWORD=xxx python reset_super_admin.py
+NEW_PASSWORD = os.environ.get("NEW_SUPER_ADMIN_PASSWORD", "#Admin@2026#")
 
 pwd_ctx = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
