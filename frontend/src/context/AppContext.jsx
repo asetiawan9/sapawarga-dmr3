@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { DEFAULT_THEME } from "../mock/mock";
 import { authAPI, settingsAPI, usersAPI } from "../lib/api";
 
@@ -118,8 +118,14 @@ export const AppProvider = ({ children }) => {
   const updateUser = async (id, patch) => { await usersAPI.update(id, patch); await refreshUsers(); };
   const deleteUser = async (id) => { await usersAPI.remove(id); await refreshUsers(); };
 
+  const contextValue = useMemo(
+    () => ({ theme, updateTheme, resetTheme, user, login, logout, users, refreshUsers, addUser, updateUser, deleteUser, loading }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [theme, user, users, loading]
+  );
+
   return (
-    <AppContext.Provider value={{ theme, updateTheme, resetTheme, user, login, logout, users, refreshUsers, addUser, updateUser, deleteUser, loading }}>
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );

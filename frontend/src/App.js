@@ -27,6 +27,10 @@ const RequireAuth = ({ children, roles }) => {
   return children;
 };
 
+// Route-level role guards (module constants to avoid new array references per render)
+const ADMIN_ROLES = ["admin", "super_admin"];
+const SUPER_ADMIN_ONLY = ["super_admin"];
+
 function AppRoutes() {
   return (
     <Routes>
@@ -35,8 +39,8 @@ function AppRoutes() {
         <Route index element={<Dashboard />} />
         <Route path="pengumuman" element={<Pengumuman />} />
         <Route path="iuran" element={<Iuran />} />
-        <Route path="kas" element={<RequireAuth roles={["admin", "super_admin"]}><KasRT /></RequireAuth>} />
-        <Route path="data-warga" element={<RequireAuth roles={["admin", "super_admin"]}><DataWarga /></RequireAuth>} />
+        <Route path="kas" element={<RequireAuth roles={ADMIN_ROLES}><KasRT /></RequireAuth>} />
+        <Route path="data-warga" element={<RequireAuth roles={ADMIN_ROLES}><DataWarga /></RequireAuth>} />
         <Route path="laporan" element={<LaporanKejadian />} />
         <Route path="kegiatan" element={<Kegiatan />} />
         <Route path="jadwal-satpam" element={<JadwalSatpam />} />
@@ -44,8 +48,8 @@ function AppRoutes() {
         <Route path="surat" element={<SuratMenyurat />} />
         <Route path="umkm" element={<UMKM />} />
         <Route path="kontak-darurat" element={<KontakDarurat />} />
-        <Route path="user-management" element={<RequireAuth roles={["super_admin"]}><UserManagement /></RequireAuth>} />
-        <Route path="pengaturan" element={<RequireAuth roles={["super_admin"]}><Pengaturan /></RequireAuth>} />
+        <Route path="user-management" element={<RequireAuth roles={SUPER_ADMIN_ONLY}><UserManagement /></RequireAuth>} />
+        <Route path="pengaturan" element={<RequireAuth roles={SUPER_ADMIN_ONLY}><Pengaturan /></RequireAuth>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
