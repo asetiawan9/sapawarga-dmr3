@@ -98,8 +98,10 @@ export const AppProvider = ({ children }) => {
     }
   };
 
-  const logout = () => {
+  const logout = async () => {
+    try { await authAPI.logout(); } catch (err) { console.warn("Logout call failed:", err?.message || err); }
     localStorage.removeItem("dmr_token");
+    localStorage.removeItem("dmr_user");
     setUser(null);
   };
 
@@ -127,7 +129,6 @@ export const AppProvider = ({ children }) => {
 
   const contextValue = useMemo(
     () => ({ theme, updateTheme, resetTheme, user, login, logout, users, refreshUsers, addUser, updateUser, deleteUser, loading }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [theme, user, users, loading]
   );
 

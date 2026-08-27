@@ -77,7 +77,6 @@ const KasRT = () => {
     const onFocus = () => load();
     window.addEventListener("focus", onFocus);
     return () => { clearInterval(iv); window.removeEventListener("focus", onFocus); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bulan]);
 
   const filtered = useMemo(() => {

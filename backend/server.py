@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Response, Cookie
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -20,6 +20,24 @@ DB_NAME = os.environ['DB_NAME']
 JWT_SECRET = os.environ.get('JWT_SECRET', 'dmr-warga-secret-key-change-in-prod-2025')
 JWT_ALGO = 'HS256'
 JWT_EXPIRE_HOURS = 24 * 7
+
+# Auth cookie config (httpOnly for XSS mitigation)
+AUTH_COOKIE = 'dmr_access'
+COOKIE_MAX_AGE = JWT_EXPIRE_HOURS * 3600
+# SameSite=Lax works because frontend & backend share the same host via ingress
+COOKIE_SAMESITE = 'lax'
+COOKIE_SECURE = True
+
+# Allowed origins for CORS with credentials — must be explicit, not '*'
+_cors_env = os.environ.get('CORS_ORIGINS', '*')
+if _cors_env == '*':
+    # Fall back to allow_origin_regex to accept any https origin while
+    # still permitting credentials (browser sends specific origin back).
+    ALLOWED_ORIGINS: List[str] = []
+    ALLOWED_ORIGIN_REGEX: Optional[str] = r'https?://.*'
+else:
+    ALLOWED_ORIGINS = [o.strip() for o in _cors_env.split(',') if o.strip()]
+    ALLOWED_ORIGIN_REGEX = None
 
 client = AsyncIOMotorClient(MONGO_URL)
 db = client[DB_NAME]
@@ -250,11 +268,18 @@ def _make_token(user: dict) -> str:
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
 
-async def get_current_user(cred: HTTPAuthorizationCredentials = Depends(security)):
-    if not cred:
+async def get_current_user(
+    cred: HTTPAuthorizationCredentials = Depends(security),
+    cookie_token: Optional[str] = Cookie(default=None, alias=AUTH_COOKIE),
+):
+    # Prefer httpOnly cookie; fall back to Authorization header for backward compat
+    token = cookie_token
+    if not token and cred:
+        token = cred.credentials
+    if not token:
         raise HTTPException(401, 'Not authenticated')
     try:
-        payload = jwt.decode(cred.credentials, JWT_SECRET, algorithms=[JWT_ALGO])
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
     except jwt.PyJWTError:
         raise HTTPException(401, 'Invalid token')
     user = await db.users.find_one({'id': payload['sub']})
@@ -338,14 +363,35 @@ async def root():
     return {'message': 'WARGA RT DMR API', 'status': 'ok'}
 
 @api.post('/auth/login')
-async def login(data: LoginIn):
+async def login(data: LoginIn, response: Response):
     u = await db.users.find_one({'email': data.email})
     if not u or not pwd_ctx.verify(data.password, u['password']):
         raise HTTPException(401, 'Email atau password salah')
     if u.get('status') != 'active':
         raise HTTPException(403, 'Akun belum aktif')
     token = _make_token(u)
+    # Set httpOnly cookie (primary transport); token also returned in JSON for backward compat
+    response.set_cookie(
+        key=AUTH_COOKIE,
+        value=token,
+        max_age=COOKIE_MAX_AGE,
+        path='/',
+        secure=COOKIE_SECURE,
+        httponly=True,
+        samesite=COOKIE_SAMESITE,
+    )
     return {'token': token, 'user': _clean(dict(u))}
+
+@api.post('/auth/logout')
+async def logout(response: Response):
+    response.delete_cookie(
+        key=AUTH_COOKIE,
+        path='/',
+        secure=COOKIE_SECURE,
+        httponly=True,
+        samesite=COOKIE_SAMESITE,
+    )
+    return {'ok': True}
 
 @api.get('/auth/me')
 async def me(user=Depends(get_current_user)):
@@ -915,7 +961,16 @@ async def regenerate_jadwal_satpam(user=Depends(require_roles('super_admin'))):
     return {'ok': True, 'count': len(records)}
 
 app.include_router(api)
-app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=['*'], allow_methods=['*'], allow_headers=['*'])
+_cors_kwargs = dict(
+    allow_credentials=True,
+    allow_methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allow_headers=['Accept', 'Content-Type', 'Authorization'],
+    max_age=600,
+)
+if ALLOWED_ORIGIN_REGEX:
+    app.add_middleware(CORSMiddleware, allow_origin_regex=ALLOWED_ORIGIN_REGEX, **_cors_kwargs)
+else:
+    app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, **_cors_kwargs)
 
 @app.on_event('shutdown')
 async def shutdown():

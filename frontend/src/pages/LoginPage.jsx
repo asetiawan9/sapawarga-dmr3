@@ -207,7 +207,7 @@ const LoginPage = () => {
                 </div>
                 <div className="grid sm:grid-cols-2 gap-3">
                   {summary.on_duty.personel?.length > 0 ? summary.on_duty.personel.map((p, i) => (
-                    <div key={i} className="rounded-xl bg-white/10 backdrop-blur border border-white/10 p-4 flex items-center gap-3">
+                    <div key={p.nama || `personel-${i}`} className="rounded-xl bg-white/10 backdrop-blur border border-white/10 p-4 flex items-center gap-3">
                       {p.foto ? <img src={p.foto} alt={p.nama} className="h-14 w-14 rounded-full object-cover ring-2 ring-emerald-300" /> : <div className="h-14 w-14 rounded-full bg-white/20 grid place-items-center"><UserIcon className="h-7 w-7 text-white/80" /></div>}
                       <div className="flex-1 min-w-0">
                         <div className="font-bold truncate">{p.nama}</div>

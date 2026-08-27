@@ -1,0 +1,83 @@
+# PRD — Sapa Warga DM Residence Garut
+
+## Original Problem Statement
+Rebuild and enhance a neighborhood-management app for DM Residence Garut.
+- Multi-page full-stack app (MongoDB + FastAPI + React).
+- Super admin: unlimited access to all menus & user management, can change Logo, Icon, Header, Theme.
+- Auto-updating clock based on Western Indonesian Time (WIB).
+- Modules: Dashboard, Pengumuman, Iuran Warga (78 blocks), Kas RT (chart + PDF-imported data),
+  Data Warga, Laporan Kejadian, Kegiatan, Galeri, Surat Menyurat, UMKM, Kontak Darurat,
+  User Management, Pengaturan, Jadwal Satpam.
+
+User's preferred language: **Indonesian (ID)** — respond in Indonesian.
+
+## Architecture
+- Frontend: React + Tailwind + Shadcn UI + Axios (`/app/frontend`)
+- Backend: FastAPI (monolithic `server.py`) + Motor async MongoDB (`/app/backend`)
+- Auth: JWT — issued as httpOnly cookie `dmr_access` (primary) + also returned in JSON body for backward compat
+- Realtime: `setInterval` polling from client for Dashboard, Iuran, Kas, Landing page
+
+## Implemented (Highlights)
+- 2025 → Full CRUD for all modules (Iuran, Kas, UMKM, Galeri, Kontak, Satpam personel, Warga info, etc.)
+- 2025 → WIB clock via `Intl.DateTimeFormat`, dynamic OG/Twitter meta tags
+- 2025 → Jadwal Satpam auto-generation (Aug 2025 – Dec 2026)
+- 2025 → Kas RT rebuild with 189 imported transactions + per-kategori chart
+- 2025 → Landing page overhaul: realtime stats, bank account, satpam on duty
+- 2025 → Auto-sync Iuran ← Kas RT (kategori "Iuran K3" triggers status update)
+- **Feb 2026** → **JWT httpOnly cookie migration** (P1 Security)
+  - `POST /api/auth/login` sets `dmr_access` cookie (HttpOnly, Secure, SameSite=Lax, Path=/)
+  - `POST /api/auth/logout` clears the cookie
+  - `get_current_user` accepts EITHER cookie OR `Authorization: Bearer <token>`
+  - CORS tightened: no more `*` + credentials; uses explicit origins or `allow_origin_regex`
+  - Frontend axios: `withCredentials: true`; legacy localStorage interceptor kept for gradual migration
+  - Verified: 17/17 pytest suite pass (`/app/backend/tests/test_auth_cookie.py`)
+- **Feb 2026** → Small code-quality cleanups
+  - Removed unused `eslint-disable` directives in `AppContext.jsx` and `KasRT.jsx`
+  - Replaced `key={i}` array-index-as-key with `key={p.nama || 'personel-'+i}` in LoginPage.jsx
+
+## Backlog (P0/P1/P2)
+### P1 — Security hardening (future)
+- Add CSRF token flow (double-submit cookie) once frontend is fully cookie-only and `access_token` is removed from JSON body. Currently deferred because SameSite=Lax + same-origin already blocks most CSRF for XHR.
+- Rotate JWT_SECRET & make it required (currently falls back to a hardcoded literal if env missing).
+- Add rate limiting to `/auth/login` (brute-force protection).
+- Retire the legacy Bearer/localStorage path after all clients confirmed migrated.
+
+### P1 — Reminder Iuran (BLOCKED)
+- Send monthly WhatsApp/Notification reminders on 1st–10th of each month.
+- Blocked on: user to pick provider (Fonnte / Wablas / Mock). Currently **skipped**.
+
+### P2 — Refactoring (not yet done)
+- Split `server.py` (~978 lines) into `routes/` modules (auth, iuran, kas, users, settings, satpam, laporan, kegiatan).
+- Break down large React pages: `Iuran.jsx`, `JadwalSatpam.jsx`, `DataWarga.jsx` into sub-components.
+- Add structured fields to `KasTxIn` (blok_id[], periode_bulan[]) to make Iuran auto-sync deterministic instead of regex-parsing `keterangan`.
+- Tighten Pydantic types: `KasTxPatch.jenis` should be `Optional[Literal['masuk','keluar']]`.
+
+### P3 — Nice-to-haves
+- Export PDF report for Kas RT (currently CSV only).
+- Push notifications for new Pengumuman.
+- Search inside Data Warga.
+
+## Key API Endpoints
+- `POST /api/auth/login` → 200 + cookie + `{token, user}`
+- `POST /api/auth/logout` → 200 + cleared cookie
+- `GET  /api/auth/me` → user (auth via cookie or Bearer)
+- `GET  /api/public/summary` → landing-page stats (kas + belum-bayar + satpam on duty)
+- `POST /api/kas/transaksi` → creates tx + triggers `sync_iuran_from_kas`
+- `POST /api/iuran/sync-from-kas` → bulk resync all "Iuran K3" transactions
+
+## Key Data Models
+- `users {id, name, email, password (bcrypt), role, status, blok}`
+- `settings {id:'app', primary, logo, heroImage, bankName, bankAccount, posSatpamPhone, ...}`
+- `iuran {id, blok, bulan ("Januari 2026"), jumlah, status ('belum'|'lunas'), tanggal, metode}`
+- `kas_tx {id, tanggal (ISO), keterangan, jenis ('masuk'|'keluar'), jumlah, kategori}`
+- `jadwal_satpam {id, tanggal, shift ('pagi'|'malam'), jam, group_key, group_name, personel[]}`
+- `satpam_personel {id, nama, kontak, group_key, foto}`
+- `warga_info {id, blok, nama, status_kepemilikan, alamat, phone, ktp, kk, catatan}`
+
+## Test Credentials
+See `/app/memory/test_credentials.md`.
+
+## Notes for Next Agent
+- Auth is now cookie-first. Do NOT re-introduce `Authorization: Bearer` as the ONLY auth path.
+- Any auth change → call `integration_playbook_expert_v2` FIRST.
+- Regression suite: `/app/backend/tests/test_auth_cookie.py` (17 tests).

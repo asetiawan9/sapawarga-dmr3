@@ -1,9 +1,11 @@
 import axios from "axios";
 
 const BASE = process.env.REACT_APP_BACKEND_URL;
-export const API = axios.create({ baseURL: `${BASE}/api` });
+export const API = axios.create({ baseURL: `${BASE}/api`, withCredentials: true });
 
 API.interceptors.request.use((cfg) => {
+  // Legacy: Authorization header from localStorage (kept for backward compat).
+  // Primary auth transport is now the httpOnly cookie sent automatically by the browser.
   const token = localStorage.getItem("dmr_token");
   if (token) cfg.headers.Authorization = `Bearer ${token}`;
   return cfg;
@@ -20,6 +22,7 @@ API.interceptors.response.use((r) => r, (err) => {
 
 export const authAPI = {
   login: (email, password) => API.post("/auth/login", { email, password }).then((r) => r.data),
+  logout: () => API.post("/auth/logout").then((r) => r.data),
   me: () => API.get("/auth/me").then((r) => r.data),
 };
 export const settingsAPI = {
