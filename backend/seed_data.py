@@ -6,10 +6,16 @@ DEFAULT_LOGO = "https://customer-assets-jai6qajn.emergentagent.net/job_f64ec5c6-
 SEED_SETTINGS = {
     'primary': '#047857', 'primaryDark': '#065f46', 'accent': '#f59e0b',
     'logo': DEFAULT_LOGO, 'favicon': DEFAULT_LOGO,
+    'heroImage': 'https://images.unsplash.com/photo-1613977257363-707ba9348227?w=1920&auto=format&fit=crop',
     'appName': 'WARGA RT DM RESIDENCE',
     'appTagline': 'GUYUB - RUKUN - SAUYUNAN',
     'headerTitle': 'WARGA RT DM RESIDENCE - GARUT',
     'welcomeText': 'Aplikasi digital terpadu untuk pengelolaan administrasi Warga DM Residence agar lebih transparan, mudah dan nyaman bagi seluruh penghuni.',
+    'footerText': 'COPYRIGHT & DEVELOPMENT by. INDRA ARICA, SE, MM @2026 WARGA RT DM RESIDENCE - GUYUB - RUKUN - SAUYUNAN',
+    'posSatpamPhone': '0812-3456-1111',
+    'bankName': 'Bank Syariah Indonesia (BSI)',
+    'bankAccount': '7090123456',
+    'bankHolder': 'Warga RT DMR',
 }
 
 SEED_USERS = [

@@ -1,13 +1,18 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Card, CardContent } from "../components/ui/card";
-import { Eye, EyeOff, Loader2, ShieldCheck, Users, Sparkles } from "lucide-react";
+import { Badge } from "../components/ui/badge";
+import { Eye, EyeOff, Loader2, ArrowRight, PhoneCall, CreditCard, Wallet, ArrowUpRight, ArrowDownRight, AlertTriangle, Copy, LogIn } from "lucide-react";
 import { toast } from "sonner";
 import WIBClock from "../components/WIBClock";
+import { publicAPI } from "../lib/api";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "../components/ui/dialog";
+
+const formatIDR = (n) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n || 0);
 
 const LoginPage = () => {
   const { login, theme } = useApp();
@@ -16,103 +21,169 @@ const LoginPage = () => {
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [summary, setSummary] = useState(null);
+
+  useEffect(() => {
+    publicAPI.summary().then(setSummary).catch(() => {});
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
     const res = await login(email.trim(), password);
     setLoading(false);
-    if (res.ok) {
-      toast.success(`Selamat datang, ${res.user.name}!`);
-      nav("/");
-    } else {
-      toast.error(res.error);
-    }
+    if (res.ok) { toast.success(`Selamat datang, ${res.user.name}!`); nav("/"); }
+    else toast.error(res.error);
   };
 
-  const quickFill = (mail, pass) => { setEmail(mail); setPassword(pass); };
+  const copy = (text, label) => {
+    navigator.clipboard.writeText(text);
+    toast.success(`${label} disalin`);
+  };
+
+  const heroImage = theme.heroImage || summary?.settings?.heroImage || "https://images.unsplash.com/photo-1613977257363-707ba9348227?w=1920&auto=format&fit=crop";
+  const posSatpam = summary?.settings?.posSatpamPhone || theme.posSatpamPhone || "-";
+  const bankName = summary?.settings?.bankName || theme.bankName || "Bank Syariah Indonesia (BSI)";
+  const bankAccount = summary?.settings?.bankAccount || theme.bankAccount || "7090123456";
+  const bankHolder = summary?.settings?.bankHolder || theme.bankHolder || "Warga RT DMR";
+  const footerText = summary?.settings?.footerText || theme.footerText || "© WARGA RT DM RESIDENCE";
 
   return (
-    <div className="min-h-screen login-bg pattern-bg flex flex-col">
-      <div className="max-w-6xl mx-auto w-full px-4 py-6 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <img src={theme.logo} alt="logo" className="h-12 w-12 rounded-full shadow-md object-cover" />
-          <div>
-            <div className="font-bold text-emerald-800 leading-tight">{theme.appName}</div>
-            <div className="text-xs text-amber-600 font-semibold tracking-widest">{theme.appTagline}</div>
+    <div className="min-h-screen bg-slate-50">
+      {/* Top Nav */}
+      <div className="absolute top-0 left-0 right-0 z-30">
+        <div className="max-w-7xl mx-auto px-4 lg:px-8 h-20 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <img src={theme.logo} alt="logo" className="h-14 w-14 rounded-full object-cover shadow-lg ring-2 ring-white/40" />
+            <div className="leading-tight">
+              <div className="font-extrabold text-white text-lg drop-shadow" style={{ fontFamily: "Poppins, sans-serif" }}>{theme.appName || "WARGA RT DMR"}</div>
+              <div className="text-[10px] text-amber-300 font-bold tracking-widest">{theme.appTagline}</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <WIBClock compact className="bg-white/90 backdrop-blur px-3 py-2 rounded-full hidden md:flex" />
+            <Dialog open={loginOpen} onOpenChange={setLoginOpen}>
+              <DialogTrigger asChild>
+                <Button className="bg-white text-emerald-800 hover:bg-emerald-50 font-semibold shadow-lg"><LogIn className="h-4 w-4 mr-2" />Masuk / Login</Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-md">
+                <DialogHeader><DialogTitle className="text-xl">Masuk ke Akun Anda</DialogTitle></DialogHeader>
+                <form onSubmit={handleSubmit} className="space-y-4 mt-2">
+                  <div><Label htmlFor="email">Email</Label><Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nama@dmr.id" required className="h-11" /></div>
+                  <div>
+                    <Label htmlFor="password">Password</Label>
+                    <div className="relative"><Input id="password" type={show ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required className="h-11 pr-10" />
+                      <button type="button" onClick={() => setShow(!show)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">{show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
+                    </div>
+                  </div>
+                  <Button type="submit" disabled={loading} className="w-full h-11 brand-btn text-white font-semibold">{loading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Memproses...</> : "Masuk"}</Button>
+                </form>
+              </DialogContent>
+            </Dialog>
           </div>
         </div>
-        <WIBClock compact />
       </div>
 
-      <div className="flex-1 grid lg:grid-cols-2 gap-8 items-center max-w-6xl mx-auto w-full px-4 py-8">
-        <div className="hidden lg:block">
-          <div className="inline-flex items-center gap-2 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100 px-3 py-1 text-xs font-semibold mb-5">
-            <Sparkles className="h-3.5 w-3.5" /> Versi Terbaik & Terlengkap
-          </div>
-          <h1 className="text-4xl xl:text-5xl font-extrabold text-slate-800 leading-tight" style={{ fontFamily: "Poppins, sans-serif" }}>
-            Kelola Administrasi <span className="brand-text">Warga DM Residence</span><br />
-            <span className="text-amber-500">lebih mudah</span> & transparan.
+      {/* HERO with image */}
+      <div className="relative min-h-[600px] lg:min-h-[720px] overflow-hidden">
+        <img src={heroImage} alt="DM Residence" className="absolute inset-0 w-full h-full object-cover" />
+        <div className="absolute inset-0 bg-gradient-to-r from-slate-900/85 via-slate-900/60 to-slate-900/30" />
+        <div className="relative z-10 max-w-7xl mx-auto px-4 lg:px-8 pt-32 pb-16 text-white">
+          <Badge className="bg-emerald-500/30 border border-emerald-300/40 text-emerald-100 hover:bg-emerald-500/30 mb-5 backdrop-blur">✨ SAPA WARGA DMR</Badge>
+          <h1 className="text-4xl md:text-5xl lg:text-6xl font-extrabold leading-tight max-w-3xl" style={{ fontFamily: "Poppins, sans-serif" }}>
+            Kelola Administrasi<br />
+            <span className="text-amber-300">Warga DM Residence</span><br />
+            lebih <span className="text-emerald-300">mudah & transparan</span>.
           </h1>
-          <p className="mt-4 text-slate-600 leading-relaxed max-w-lg">{theme.welcomeText}</p>
-
-          <div className="mt-8 grid grid-cols-2 gap-3 max-w-md">
-            <div className="rounded-xl bg-white/80 border border-emerald-100 p-4">
-              <ShieldCheck className="h-6 w-6 brand-text mb-2" />
-              <div className="font-semibold text-slate-800 text-sm">Panel Super Admin</div>
-              <div className="text-xs text-slate-500">Logo, tema, header & pengguna</div>
-            </div>
-            <div className="rounded-xl bg-white/80 border border-emerald-100 p-4">
-              <Users className="h-6 w-6 brand-text mb-2" />
-              <div className="font-semibold text-slate-800 text-sm">Multi Role</div>
-              <div className="text-xs text-slate-500">Warga, Admin & Super Admin</div>
-            </div>
+          <p className="mt-5 text-slate-200/90 max-w-xl leading-relaxed">{theme.welcomeText}</p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Button onClick={() => setLoginOpen(true)} className="bg-emerald-500 hover:bg-emerald-600 text-white font-semibold h-12 px-6 shadow-xl"><LogIn className="h-4 w-4 mr-2" />Masuk ke Akun</Button>
+            <a href="#info" className="inline-flex items-center gap-2 rounded-md h-12 px-6 border border-white/40 text-white font-semibold hover:bg-white/10 transition">Lihat Info Warga <ArrowRight className="h-4 w-4" /></a>
           </div>
         </div>
+      </div>
 
-        <Card className="shadow-2xl border-emerald-100/60 backdrop-blur bg-white/95">
-          <CardContent className="p-8">
-            <div className="text-center mb-6">
-              <img src={theme.logo} alt="logo" className="h-20 w-20 rounded-full mx-auto mb-3 shadow-lg object-cover" />
-              <h2 className="text-2xl font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Selamat Datang</h2>
-              <p className="text-sm text-slate-500">Masuk untuk mengakses akun Anda</p>
-            </div>
+      {/* MAIN CONTENT */}
+      <div id="info" className="max-w-7xl mx-auto px-4 lg:px-8 py-10 -mt-20 relative z-20 space-y-6">
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <Label htmlFor="email" className="text-slate-700">Email</Label>
-                <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nama@dmr.id" required className="mt-1 h-11" />
-              </div>
-              <div>
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="password" className="text-slate-700">Password</Label>
-                  <button type="button" className="text-xs brand-text hover:underline">Lupa password?</button>
+        {/* Rekening Bank - MOST IMPORTANT */}
+        <Card className="border-2 border-emerald-500 shadow-2xl bg-gradient-to-br from-emerald-600 to-emerald-800 text-white overflow-hidden">
+          <CardContent className="p-6 md:p-8 relative">
+            <div className="absolute -right-10 -top-10 h-56 w-56 rounded-full bg-white/10" />
+            <div className="absolute -right-32 bottom-0 h-72 w-72 rounded-full bg-amber-400/20" />
+            <div className="relative flex flex-col md:flex-row items-start md:items-center gap-6">
+              <div className="h-16 w-16 rounded-2xl bg-white/95 grid place-items-center shrink-0"><CreditCard className="h-8 w-8 text-emerald-700" /></div>
+              <div className="flex-1">
+                <div className="text-xs uppercase tracking-widest text-emerald-100 font-semibold">REKENING PEMBAYARAN K3/IPL & TRANSAKSI</div>
+                <div className="text-lg md:text-xl font-bold mt-1">{bankName}</div>
+                <div className="flex items-center gap-3 mt-2">
+                  <div className="text-2xl md:text-4xl font-black tabular-nums" style={{ fontFamily: "Poppins, sans-serif" }}>{bankAccount}</div>
+                  <button onClick={() => copy(bankAccount, "Nomor rekening")} className="h-9 w-9 grid place-items-center rounded-lg bg-white/20 hover:bg-white/30 transition" title="Salin nomor rekening"><Copy className="h-4 w-4" /></button>
                 </div>
-                <div className="relative mt-1">
-                  <Input id="password" type={show ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required className="h-11 pr-10" />
-                  <button type="button" onClick={() => setShow(!show)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
-                    {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-              <Button type="submit" disabled={loading} className="w-full h-11 brand-btn text-white font-semibold">
-                {loading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Memproses...</> : "Masuk"}
-              </Button>
-            </form>
-
-            <div className="mt-6 border-t border-slate-100 pt-4">
-              <div className="text-xs text-slate-500 mb-2 text-center">Akun Demo (klik untuk isi otomatis):</div>
-              <div className="grid grid-cols-3 gap-2">
-                <button onClick={() => quickFill("superadmin@dmr.id", "admin123")} className="text-xs rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 py-2 px-1 text-emerald-800 font-semibold transition">Super Admin</button>
-                <button onClick={() => quickFill("ketua@dmr.id", "ketua123")} className="text-xs rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 py-2 px-1 text-amber-800 font-semibold transition">Admin RT</button>
-                <button onClick={() => quickFill("budi@dmr.id", "warga123")} className="text-xs rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 py-2 px-1 text-slate-700 font-semibold transition">Warga</button>
+                <div className="text-sm text-emerald-100 mt-1">a.n. <b className="text-white">{bankHolder}</b></div>
               </div>
             </div>
           </CardContent>
         </Card>
+
+        {/* Stat cards: Kas Summary */}
+        <div className="grid md:grid-cols-3 gap-4">
+          <Card className="border-emerald-100 card-hover"><CardContent className="p-5">
+            <div className="flex items-center gap-2 mb-2"><div className="h-10 w-10 rounded-lg bg-emerald-100 grid place-items-center"><ArrowUpRight className="h-5 w-5 text-emerald-700" /></div><div className="text-xs uppercase font-bold text-slate-500">TOTAL PEMASUKAN</div></div>
+            <div className="text-2xl md:text-3xl font-extrabold text-emerald-700 tabular-nums" style={{ fontFamily: "Poppins, sans-serif" }}>{formatIDR(summary?.kas?.pemasukan)}</div>
+          </CardContent></Card>
+          <Card className="border-red-100 card-hover"><CardContent className="p-5">
+            <div className="flex items-center gap-2 mb-2"><div className="h-10 w-10 rounded-lg bg-red-100 grid place-items-center"><ArrowDownRight className="h-5 w-5 text-red-700" /></div><div className="text-xs uppercase font-bold text-slate-500">TOTAL PENGELUARAN</div></div>
+            <div className="text-2xl md:text-3xl font-extrabold text-red-700 tabular-nums" style={{ fontFamily: "Poppins, sans-serif" }}>{formatIDR(summary?.kas?.pengeluaran)}</div>
+          </CardContent></Card>
+          <Card className="border-2 border-amber-300 card-hover bg-amber-50/30"><CardContent className="p-5">
+            <div className="flex items-center gap-2 mb-2"><div className="h-10 w-10 rounded-lg brand-gradient grid place-items-center"><Wallet className="h-5 w-5 text-white" /></div><div className="text-xs uppercase font-bold text-slate-500">SALDO AKHIR KAS RT</div></div>
+            <div className="text-2xl md:text-3xl font-black brand-text tabular-nums" style={{ fontFamily: "Poppins, sans-serif" }}>{formatIDR(summary?.kas?.saldoAkhir)}</div>
+          </CardContent></Card>
+        </div>
+
+        {/* Belum Bayar & Kontak Satpam */}
+        <div className="grid lg:grid-cols-3 gap-4">
+          <Card className="lg:col-span-2 border-slate-100"><CardContent className="p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-amber-500" />
+                <h3 className="font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Blok Belum Bayar K3/IPL {summary?.bulan_now}</h3>
+              </div>
+              <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">{summary?.belum_bayar_count || 0} / {summary?.total_blok || 78} blok</Badge>
+            </div>
+            {summary?.belum_bayar?.length ? (
+              <div className="flex flex-wrap gap-1.5 max-h-56 overflow-y-auto scrollbar-thin">
+                {summary.belum_bayar.map((b) => (
+                  <span key={b} className="px-2.5 py-1 rounded-md bg-red-50 text-red-700 border border-red-100 text-xs font-bold">{b}</span>
+                ))}
+              </div>
+            ) : <div className="text-sm text-emerald-600 font-semibold text-center py-6">🎉 Semua blok sudah bayar bulan ini!</div>}
+            <div className="mt-4 pt-4 border-t border-slate-100 text-xs text-slate-500">💡 Pembayaran ditransfer ke rekening di atas atau tunai ke Bendahara. Konfirmasi via WA setelah transfer.</div>
+          </CardContent></Card>
+
+          <Card className="border-slate-100 bg-gradient-to-br from-blue-50 to-white"><CardContent className="p-6">
+            <div className="flex items-center gap-2 mb-4"><PhoneCall className="h-5 w-5 text-blue-600" /><h3 className="font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Kontak Pos Satpam</h3></div>
+            <a href={`tel:${posSatpam.replace(/[^0-9]/g, "")}`} className="block group">
+              <div className="rounded-xl p-4 bg-white border border-blue-100 group-hover:shadow-lg transition">
+                <div className="text-xs text-slate-500 font-semibold">HUBUNGI 24 JAM</div>
+                <div className="text-xl md:text-2xl font-black text-blue-700 font-mono mt-1">{posSatpam}</div>
+                <div className="mt-3 flex items-center gap-2 text-xs text-blue-700 font-semibold"><PhoneCall className="h-3.5 w-3.5" /> Tap untuk telepon</div>
+              </div>
+            </a>
+            <div className="text-xs text-slate-500 mt-3 leading-relaxed">Untuk laporan keamanan, gangguan lingkungan, atau situasi darurat di area komplek DM Residence.</div>
+          </CardContent></Card>
+        </div>
+
       </div>
 
-      <div className="text-center text-xs text-slate-500 py-4">© {new Date().getFullYear()} {theme.appName} — {theme.appTagline}</div>
+      {/* Footer */}
+      <footer className="bg-slate-900 text-slate-400 py-8 mt-12">
+        <div className="max-w-7xl mx-auto px-4 lg:px-8 text-center text-xs md:text-sm">
+          {footerText}
+        </div>
+      </footer>
     </div>
   );
 };

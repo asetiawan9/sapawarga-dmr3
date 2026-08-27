@@ -70,10 +70,57 @@ class SettingsIn(BaseModel):
     accent: Optional[str] = None
     logo: Optional[str] = None
     favicon: Optional[str] = None
+    heroImage: Optional[str] = None
     appName: Optional[str] = None
     appTagline: Optional[str] = None
     headerTitle: Optional[str] = None
     welcomeText: Optional[str] = None
+    footerText: Optional[str] = None
+    posSatpamPhone: Optional[str] = None
+    bankName: Optional[str] = None
+    bankAccount: Optional[str] = None
+    bankHolder: Optional[str] = None
+
+class WargaInfoIn(BaseModel):
+    blok: str
+    nama: str = ''
+    status_kepemilikan: str = 'Pemilik'  # or Kontrak
+    alamat: str = ''
+    email: str = ''
+    phone: str = ''
+    ktp: str = ''
+    kk: str = ''
+    catatan: str = ''
+
+class WargaInfoPatch(BaseModel):
+    nama: Optional[str] = None
+    status_kepemilikan: Optional[str] = None
+    alamat: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    ktp: Optional[str] = None
+    kk: Optional[str] = None
+    catatan: Optional[str] = None
+
+class KontakPatch(BaseModel):
+    nama: Optional[str] = None
+    nomor: Optional[str] = None
+    kategori: Optional[str] = None
+    icon: Optional[str] = None
+
+class GaleriPatch(BaseModel):
+    title: Optional[str] = None
+    url: Optional[str] = None
+    date: Optional[str] = None
+
+class UmkmPatch(BaseModel):
+    nama: Optional[str] = None
+    pemilik: Optional[str] = None
+    kategori: Optional[str] = None
+    blok: Optional[str] = None
+    kontak: Optional[str] = None
+    deskripsi: Optional[str] = None
+    image: Optional[str] = None
 
 class PengumumanIn(BaseModel):
     title: str
@@ -221,6 +268,16 @@ async def seed():
         logger.info(f'Seeded {len(SEED_USERS)} users')
     if await db.settings.count_documents({'id': 'app'}) == 0:
         await db.settings.insert_one({'id': 'app', **SEED_SETTINGS})
+    else:
+        # Ensure new keys exist on old install (does not overwrite user's edits)
+        s = await db.settings.find_one({'id': 'app'}) or {}
+        add = {}
+        for k, v in SEED_SETTINGS.items():
+            if k not in s or s.get(k) in (None, ''):
+                add[k] = v
+        if add:
+            await db.settings.update_one({'id': 'app'}, {'$set': add})
+            logger.info(f'Settings extended with keys: {list(add.keys())}')
     if await db.pengumuman.count_documents({}) == 0:
         await db.pengumuman.insert_many([dict(x) for x in SEED_PENGUMUMAN])
     if await db.iuran.count_documents({}) < 100:
@@ -339,6 +396,82 @@ async def update_settings(data: SettingsIn, user=Depends(require_roles('super_ad
     await db.settings.update_one({'id': 'app'}, {'$set': patch}, upsert=True)
     s = await db.settings.find_one({'id': 'app'})
     return _clean(dict(s))
+
+# ---------- PUBLIC LANDING PAGE SUMMARY ----------
+@api.get('/public/summary')
+async def public_summary():
+    """Public endpoint for landing page: kas summary, blok belum bayar bulan berjalan, settings info."""
+    from datetime import datetime as _dt
+    import pytz
+    try:
+        wib = pytz.timezone('Asia/Jakarta')
+        now = _dt.now(wib)
+    except Exception:
+        now = _dt.utcnow()
+    BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
+    bulan_now = f"{BULAN[now.month - 1]} {now.year}"
+    # Kas totals
+    all_tx = await db.kas_tx.find().to_list(5000)
+    masuk = sum(t.get('jumlah', 0) for t in all_tx if t.get('jenis') == 'masuk')
+    keluar = sum(t.get('jumlah', 0) for t in all_tx if t.get('jenis') == 'keluar')
+    # Blok belum bayar
+    belum = await db.iuran.find({'bulan': bulan_now, 'status': 'belum'}).to_list(1000)
+    belum_bloks = sorted([b.get('blok', '') for b in belum], key=lambda x: (x[0], int(''.join(c for c in x[1:] if c.isdigit()) or 0)))
+    # Settings
+    s = await db.settings.find_one({'id': 'app'}) or {}
+    return {
+        'kas': {'pemasukan': masuk, 'pengeluaran': keluar, 'saldoAkhir': masuk - keluar},
+        'bulan_now': bulan_now,
+        'belum_bayar': belum_bloks,
+        'belum_bayar_count': len(belum_bloks),
+        'total_blok': await db.blok.count_documents({}),
+        'settings': {
+            'appName': s.get('appName'),
+            'appTagline': s.get('appTagline'),
+            'headerTitle': s.get('headerTitle'),
+            'welcomeText': s.get('welcomeText'),
+            'logo': s.get('logo'),
+            'heroImage': s.get('heroImage'),
+            'footerText': s.get('footerText'),
+            'posSatpamPhone': s.get('posSatpamPhone'),
+            'bankName': s.get('bankName'),
+            'bankAccount': s.get('bankAccount'),
+            'bankHolder': s.get('bankHolder'),
+        },
+    }
+
+# ---------- WARGA INFO (per blok) ----------
+@api.get('/warga-info')
+async def list_warga_info(user=Depends(get_current_user)):
+    rows = await db.warga_info.find().to_list(500)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/warga-info')
+async def upsert_warga_info(data: WargaInfoIn, user=Depends(require_roles('admin', 'super_admin'))):
+    """Upsert by blok."""
+    doc = data.model_dump()
+    existing = await db.warga_info.find_one({'blok': data.blok})
+    if existing:
+        await db.warga_info.update_one({'blok': data.blok}, {'$set': doc})
+        r = await db.warga_info.find_one({'blok': data.blok})
+        return _clean(dict(r))
+    doc['id'] = str(uuid.uuid4())
+    await db.warga_info.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.put('/warga-info/{wid}')
+async def update_warga_info(wid: str, data: WargaInfoPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    if not patch:
+        raise HTTPException(400, 'No changes')
+    await db.warga_info.update_one({'id': wid}, {'$set': patch})
+    r = await db.warga_info.find_one({'id': wid})
+    return _clean(dict(r)) if r else {'ok': True}
+
+@api.delete('/warga-info/{wid}')
+async def delete_warga_info(wid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    await db.warga_info.delete_one({'id': wid})
+    return {'ok': True}
 
 # ---------- Generic CRUD builder ----------
 def _crud(name: str, collection, model_in, roles_write=('admin', 'super_admin'), extra_fields=None):
@@ -493,6 +626,13 @@ async def create_galeri(data: GaleriIn, user=Depends(require_roles('admin', 'sup
     await db.galeri.insert_one(doc)
     return _clean(dict(doc))
 
+@api.put('/galeri/{gid}')
+async def update_galeri(gid: str, data: GaleriPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    await db.galeri.update_one({'id': gid}, {'$set': patch})
+    r = await db.galeri.find_one({'id': gid})
+    return _clean(dict(r))
+
 @api.delete('/galeri/{gid}')
 async def delete_galeri(gid: str, user=Depends(require_roles('admin', 'super_admin'))):
     await db.galeri.delete_one({'id': gid})
@@ -528,6 +668,13 @@ async def create_umkm(data: UmkmIn, user=Depends(get_current_user)):
     await db.umkm.insert_one(doc)
     return _clean(dict(doc))
 
+@api.put('/umkm/{uid}')
+async def update_umkm(uid: str, data: UmkmPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    await db.umkm.update_one({'id': uid}, {'$set': patch})
+    r = await db.umkm.find_one({'id': uid})
+    return _clean(dict(r))
+
 @api.delete('/umkm/{uid}')
 async def delete_umkm(uid: str, user=Depends(require_roles('admin', 'super_admin'))):
     await db.umkm.delete_one({'id': uid})
@@ -544,6 +691,13 @@ async def create_kontak(data: KontakIn, user=Depends(require_roles('admin', 'sup
     doc = {**data.model_dump(), 'id': str(uuid.uuid4())}
     await db.kontak.insert_one(doc)
     return _clean(dict(doc))
+
+@api.put('/kontak/{kid}')
+async def update_kontak(kid: str, data: KontakPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    await db.kontak.update_one({'id': kid}, {'$set': patch})
+    r = await db.kontak.find_one({'id': kid})
+    return _clean(dict(r))
 
 @api.delete('/kontak/{kid}')
 async def delete_kontak(kid: str, user=Depends(require_roles('admin', 'super_admin'))):

@@ -57,10 +57,12 @@ export const laporanAPI = {
   update: (id, data) => API.put(`/laporan/${id}`, data).then((r) => r.data),
 };
 export const kegiatanAPI = { list: () => API.get("/kegiatan").then((r) => r.data), create: (d) => API.post("/kegiatan", d).then((r) => r.data), remove: (id) => API.delete(`/kegiatan/${id}`).then((r) => r.data) };
-export const galeriAPI = { list: () => API.get("/galeri").then((r) => r.data), create: (d) => API.post("/galeri", d).then((r) => r.data), remove: (id) => API.delete(`/galeri/${id}`).then((r) => r.data) };
 export const suratAPI = { list: () => API.get("/surat").then((r) => r.data), create: (d) => API.post("/surat", d).then((r) => r.data), update: (id, d) => API.put(`/surat/${id}`, d).then((r) => r.data) };
-export const umkmAPI = { list: () => API.get("/umkm").then((r) => r.data), create: (d) => API.post("/umkm", d).then((r) => r.data), remove: (id) => API.delete(`/umkm/${id}`).then((r) => r.data) };
-export const kontakAPI = { list: () => API.get("/kontak").then((r) => r.data), create: (d) => API.post("/kontak", d).then((r) => r.data), remove: (id) => API.delete(`/kontak/${id}`).then((r) => r.data) };
+export const kontakAPI = { list: () => API.get("/kontak").then((r) => r.data), create: (d) => API.post("/kontak", d).then((r) => r.data), update: (id, d) => API.put(`/kontak/${id}`, d).then((r) => r.data), remove: (id) => API.delete(`/kontak/${id}`).then((r) => r.data) };
+export const galeriAPI = { list: () => API.get("/galeri").then((r) => r.data), create: (d) => API.post("/galeri", d).then((r) => r.data), update: (id, d) => API.put(`/galeri/${id}`, d).then((r) => r.data), remove: (id) => API.delete(`/galeri/${id}`).then((r) => r.data) };
+export const umkmAPI = { list: () => API.get("/umkm").then((r) => r.data), create: (d) => API.post("/umkm", d).then((r) => r.data), update: (id, d) => API.put(`/umkm/${id}`, d).then((r) => r.data), remove: (id) => API.delete(`/umkm/${id}`).then((r) => r.data) };
+export const wargaInfoAPI = { list: () => API.get("/warga-info").then((r) => r.data), upsert: (d) => API.post("/warga-info", d).then((r) => r.data), update: (id, d) => API.put(`/warga-info/${id}`, d).then((r) => r.data), remove: (id) => API.delete(`/warga-info/${id}`).then((r) => r.data) };
+export const publicAPI = { summary: () => API.get("/public/summary").then((r) => r.data) };
 export const satpamAPI = {
   groups: () => API.get("/satpam/groups").then((r) => r.data),
   list: (bulan) => API.get("/jadwal-satpam", { params: bulan ? { bulan } : {} }).then((r) => r.data),

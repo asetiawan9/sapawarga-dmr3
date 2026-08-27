@@ -128,7 +128,7 @@ const DashboardLayout = () => {
         <main className="flex-1 p-4 md:p-6 lg:p-8 max-w-[1400px] w-full mx-auto">
           <Outlet />
         </main>
-        <footer className="py-4 text-center text-xs text-slate-500">© {new Date().getFullYear()} {theme.appName} — {theme.appTagline}</footer>
+        <footer className="py-4 text-center text-xs text-slate-500">{theme.footerText || `© ${new Date().getFullYear()} ${theme.appName} — ${theme.appTagline}`}</footer>
       </div>
     </div>
   );

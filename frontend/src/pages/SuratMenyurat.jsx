@@ -26,7 +26,7 @@ const SuratMenyurat = () => {
   const setuju = async (id) => { try { await suratAPI.update(id, { status: "disetujui" }); toast.success("Surat disetujui"); load(); } catch { toast.error("Gagal"); } };
   return (
     <div>
-      <PageHeader title="Surat Menyurat" subtitle="Ajukan surat pengantar dan keterangan RT" icon={FileText}
+      <PageHeader title="Surat Menyurat" subtitle="Layanan Pengurus RT DM Residence: Administrasi Kependudukan, Surat Keterangan Serba Guna, dan keperluan lain warga" icon={FileText}
         action={<Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><Button className="brand-btn"><Plus className="h-4 w-4 mr-1" />Ajukan Surat</Button></DialogTrigger>
           <DialogContent><DialogHeader><DialogTitle>Pengajuan Surat Baru</DialogTitle></DialogHeader>
             <div className="space-y-3">

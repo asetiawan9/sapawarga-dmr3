@@ -49,9 +49,43 @@ const Pengaturan = () => {
       <Tabs defaultValue="branding">
         <TabsList className="mb-4">
           <TabsTrigger value="branding"><ImageIcon className="h-4 w-4 mr-1" />Logo & Icon</TabsTrigger>
+          <TabsTrigger value="hero"><ImageIcon className="h-4 w-4 mr-1" />Gambar Hero</TabsTrigger>
           <TabsTrigger value="header"><Type className="h-4 w-4 mr-1" />Header & Teks</TabsTrigger>
+          <TabsTrigger value="info"><Type className="h-4 w-4 mr-1" />Info Warga & Footer</TabsTrigger>
           <TabsTrigger value="theme"><Palette className="h-4 w-4 mr-1" />Tema Warna</TabsTrigger>
         </TabsList>
+        <TabsContent value="hero">
+          <Card><CardContent className="p-6">
+            <h3 className="font-bold mb-1">Header Gambar Beranda (Hero Image)</h3>
+            <p className="text-xs text-slate-500 mb-4">Gambar besar yang muncul di halaman utama (Beranda / Login). Rekomendasi resolusi minimal 1920×1080 landscape. Maks 2MB.</p>
+            {local.heroImage && <div className="mb-4 rounded-xl overflow-hidden border shadow-sm"><img src={local.heroImage} alt="hero" className="w-full max-h-72 object-cover" /></div>}
+            <input type="file" accept="image/*" id="hero" className="hidden" onChange={(e) => handleFile(e, "heroImage")} />
+            <Label htmlFor="hero" className="inline-block cursor-pointer px-4 py-2 rounded-lg brand-btn text-white text-sm font-semibold"><ImageIcon className="h-4 w-4 mr-1 inline-block" />Unggah Gambar Hero Baru</Label>
+            <div className="mt-4"><Label className="text-xs">Atau paste URL gambar:</Label><Input value={local.heroImage || ""} onChange={(e) => setLocal({ ...local, heroImage: e.target.value })} placeholder="https://..." /></div>
+          </CardContent></Card>
+        </TabsContent>
+        <TabsContent value="info">
+          <Card><CardContent className="p-6 space-y-4">
+            <h3 className="font-bold">Info Bank & Kontak Penting</h3>
+            <p className="text-xs text-slate-500">Ditampilkan di halaman Beranda (Login) untuk warga.</p>
+            <div className="grid md:grid-cols-2 gap-3">
+              <div><Label>Nama Bank</Label><Input value={local.bankName || ""} onChange={(e) => setLocal({ ...local, bankName: e.target.value })} placeholder="Bank Syariah Indonesia (BSI)" /></div>
+              <div><Label>Nomor Rekening</Label><Input value={local.bankAccount || ""} onChange={(e) => setLocal({ ...local, bankAccount: e.target.value })} placeholder="7090123456" /></div>
+            </div>
+            <div className="grid md:grid-cols-2 gap-3">
+              <div><Label>Atas Nama Rekening</Label><Input value={local.bankHolder || ""} onChange={(e) => setLocal({ ...local, bankHolder: e.target.value })} placeholder="Warga RT DMR" /></div>
+              <div><Label>Nomor Pos Satpam</Label><Input value={local.posSatpamPhone || ""} onChange={(e) => setLocal({ ...local, posSatpamPhone: e.target.value })} placeholder="0812-xxxx-xxxx" /></div>
+            </div>
+            <div className="pt-3 border-t">
+              <Label>Teks Footer (muncul di bawah semua halaman)</Label>
+              <Textarea rows={2} value={local.footerText || ""} onChange={(e) => setLocal({ ...local, footerText: e.target.value })} placeholder="COPYRIGHT & DEVELOPMENT by. ..." />
+            </div>
+            <div className="rounded-xl border-2 border-dashed border-emerald-200 p-4 bg-emerald-50/30">
+              <div className="text-xs text-emerald-700 font-semibold mb-2">PREVIEW FOOTER</div>
+              <div className="text-xs text-slate-600">{local.footerText}</div>
+            </div>
+          </CardContent></Card>
+        </TabsContent>
         <TabsContent value="branding">
           <div className="grid md:grid-cols-2 gap-5">
             <Card><CardContent className="p-6">
