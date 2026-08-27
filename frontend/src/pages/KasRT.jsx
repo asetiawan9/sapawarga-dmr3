@@ -9,7 +9,7 @@ import { Badge } from "../components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "../components/ui/dialog";
 import { toast } from "sonner";
-import { kasAPI } from "../lib/api";
+import { kasAPI, kasChartAPI } from "../lib/api";
 import { useApp } from "../context/AppContext";
 import { getWIBParts } from "../components/WIBClock";
 
@@ -56,6 +56,7 @@ const KasRT = () => {
   const { user } = useApp();
   const canEdit = user.role === "admin" || user.role === "super_admin";
   const [kas, setKas] = useState({ saldoAwal: 0, pemasukan: 0, pengeluaran: 0, saldoAkhir: 0, transaksi: [] });
+  const [chartData, setChartData] = useState([]);
   const [bulan, setBulan] = useState(currentMonthValue());
   const [q, setQ] = useState("");
   const [kategoriFilter, setKategoriFilter] = useState("all");
@@ -67,8 +68,17 @@ const KasRT = () => {
   const load = () => {
     const b = bulan === "all" ? undefined : bulan;
     kasAPI.get(b).then(setKas).catch(() => {});
+    kasChartAPI.get(b).then(setChartData).catch(() => {});
   };
-  useEffect(() => { load(); }, [bulan]);
+  useEffect(() => {
+    load();
+    // Realtime auto-refresh every 25 seconds and on window focus
+    const iv = setInterval(load, 25000);
+    const onFocus = () => load();
+    window.addEventListener("focus", onFocus);
+    return () => { clearInterval(iv); window.removeEventListener("focus", onFocus); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bulan]);
 
   const filtered = useMemo(() => {
     return (kas.transaksi || []).filter((t) => {
@@ -146,6 +156,39 @@ const KasRT = () => {
         <Card className="border-red-100"><CardContent className="p-5"><div className="text-xs text-red-700 font-semibold">PENGELUARAN (DEBET)</div><div className="text-xl font-extrabold text-red-700 mt-1">{formatIDR(kas.pengeluaran)}</div></CardContent></Card>
         <Card className="border-amber-100"><CardContent className="p-5"><div className="text-xs text-amber-700 font-semibold">SALDO AKHIR (TOTAL)</div><div className="text-xl font-extrabold text-amber-700 mt-1">{formatIDR(kas.saldoAkhir)}</div><div className="text-[10px] text-slate-500 mt-1">Kumulatif semua bulan</div></CardContent></Card>
       </div>
+
+      {/* CHART PER KATEGORI */}
+      {chartData.length > 0 && (
+        <Card className="mb-6"><CardContent className="p-6">
+          <h3 className="font-bold text-slate-800 mb-4" style={{ fontFamily: "Poppins, sans-serif" }}>Grafik Pemasukan vs Pengeluaran per Kategori</h3>
+          {(() => {
+            const maxVal = Math.max(1, ...chartData.map((c) => Math.max(c.masuk, c.keluar)));
+            return (
+              <div className="space-y-3">
+                {chartData.map((c) => (
+                  <div key={c.kategori} className="grid grid-cols-[140px_1fr_1fr] gap-3 items-center">
+                    <div className="text-xs font-semibold text-slate-700 truncate" title={c.kategori}>{c.kategori}</div>
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 h-6 bg-emerald-50 rounded-md overflow-hidden">
+                        <div className="h-full bg-emerald-500 flex items-center justify-end pr-2 text-[10px] text-white font-bold transition-all" style={{ width: `${(c.masuk / maxVal) * 100}%` }}>{c.masuk > 0 && formatIDR(c.masuk)}</div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 h-6 bg-red-50 rounded-md overflow-hidden">
+                        <div className="h-full bg-red-500 flex items-center justify-end pr-2 text-[10px] text-white font-bold transition-all" style={{ width: `${(c.keluar / maxVal) * 100}%` }}>{c.keluar > 0 && formatIDR(c.keluar)}</div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                <div className="flex items-center justify-end gap-4 pt-2 text-xs">
+                  <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-emerald-500" />Pemasukan</span>
+                  <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-red-500" />Pengeluaran</span>
+                </div>
+              </div>
+            );
+          })()}
+        </CardContent></Card>
+      )}
 
       <div className="flex flex-wrap gap-2 mb-4">
         <div className="relative flex-1 min-w-[220px]"><Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><Input placeholder="Cari uraian..." className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} /></div>

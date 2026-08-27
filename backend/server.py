@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import os, uuid, jwt, logging
 
-from seed_data import SEED_USERS, SEED_SETTINGS, SEED_PENGUMUMAN, SEED_KAS, SEED_LAPORAN, SEED_KEGIATAN, SEED_GALERI, SEED_KONTAK, SEED_SURAT, SEED_UMKM, BLOK_MASTER, build_iuran_records, SATPAM_GROUPS, build_jadwal_satpam
+from seed_data import SEED_USERS, SEED_SETTINGS, SEED_PENGUMUMAN, SEED_KAS, SEED_LAPORAN, SEED_KEGIATAN, SEED_GALERI, SEED_KONTAK, SEED_SURAT, SEED_UMKM, BLOK_MASTER, build_iuran_records, SATPAM_GROUPS, build_jadwal_satpam, SEED_SATPAM_PERSONEL
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -204,6 +204,18 @@ class KontakIn(BaseModel):
     kategori: str
     icon: str = 'Phone'
 
+class SatpamPersonelIn(BaseModel):
+    nama: str
+    kontak: str = ''
+    group_key: str = 'G1'
+    foto: str = ''
+
+class SatpamPersonelPatch(BaseModel):
+    nama: Optional[str] = None
+    kontak: Optional[str] = None
+    group_key: Optional[str] = None
+    foto: Optional[str] = None
+
 class JadwalSatpamPatch(BaseModel):
     group_key: Optional[str] = None
     group_name: Optional[str] = None
@@ -290,6 +302,9 @@ async def seed():
     if await db.jadwal_satpam.count_documents({}) == 0:
         await db.jadwal_satpam.insert_many(build_jadwal_satpam())
         logger.info('Jadwal Satpam seeded (Aug 2025 - Dec 2026)')
+    if await db.satpam_personel.count_documents({}) == 0:
+        await db.satpam_personel.insert_many([{**p, 'id': str(uuid.uuid4())} for p in SEED_SATPAM_PERSONEL])
+        logger.info('Satpam personel seeded')
     if await db.kas_tx.count_documents({}) < 20:
         # Reseed with detailed Aug 2026 data
         await db.kas_tx.delete_many({})
@@ -410,6 +425,28 @@ async def public_summary():
         now = _dt.utcnow()
     BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
     bulan_now = f"{BULAN[now.month - 1]} {now.year}"
+    tanggal_iso = now.strftime('%Y-%m-%d')
+    hour = now.hour
+    # Shift pagi 07-18, malam 18-07 (crosses midnight)
+    if 7 <= hour < 18:
+        shift_now = 'pagi'
+        tgl_shift = tanggal_iso
+    else:
+        shift_now = 'malam'
+        # If it's early morning (0-6), the "malam" shift started previous day
+        from datetime import timedelta as _td
+        tgl_shift = (now - _td(days=1)).strftime('%Y-%m-%d') if hour < 7 else tanggal_iso
+    on_duty = await db.jadwal_satpam.find_one({'tanggal': tgl_shift, 'shift': shift_now})
+    personel_rows = await db.satpam_personel.find().to_list(100)
+    on_duty_personel = []
+    if on_duty:
+        for name in on_duty.get('personel', []):
+            p = next((x for x in personel_rows if x.get('nama') == name), None)
+            on_duty_personel.append({
+                'nama': name,
+                'kontak': p.get('kontak', '') if p else '',
+                'foto': p.get('foto', '') if p else '',
+            })
     # Kas totals
     all_tx = await db.kas_tx.find().to_list(5000)
     masuk = sum(t.get('jumlah', 0) for t in all_tx if t.get('jenis') == 'masuk')
@@ -425,6 +462,14 @@ async def public_summary():
         'belum_bayar': belum_bloks,
         'belum_bayar_count': len(belum_bloks),
         'total_blok': await db.blok.count_documents({}),
+        'on_duty': {
+            'shift': shift_now,
+            'jam': '07:00 - 18:00' if shift_now == 'pagi' else '18:00 - 07:00',
+            'tanggal': tgl_shift,
+            'group_name': on_duty.get('group_name') if on_duty else None,
+            'group_key': on_duty.get('group_key') if on_duty else None,
+            'personel': on_duty_personel,
+        },
         'settings': {
             'appName': s.get('appName'),
             'appTagline': s.get('appTagline'),
@@ -708,6 +753,49 @@ async def delete_kontak(kid: str, user=Depends(require_roles('admin', 'super_adm
 @api.get('/satpam/groups')
 async def get_satpam_groups():
     return SATPAM_GROUPS
+
+# ---------- SATPAM PERSONEL ----------
+@api.get('/satpam/personel')
+async def list_satpam_personel():
+    rows = await db.satpam_personel.find().to_list(100)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/satpam/personel')
+async def create_satpam_personel(data: SatpamPersonelIn, user=Depends(require_roles('admin', 'super_admin'))):
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4())}
+    await db.satpam_personel.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.put('/satpam/personel/{pid}')
+async def update_satpam_personel(pid: str, data: SatpamPersonelPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    await db.satpam_personel.update_one({'id': pid}, {'$set': patch})
+    r = await db.satpam_personel.find_one({'id': pid})
+    return _clean(dict(r))
+
+@api.delete('/satpam/personel/{pid}')
+async def delete_satpam_personel(pid: str, user=Depends(require_roles('super_admin'))):
+    await db.satpam_personel.delete_one({'id': pid})
+    return {'ok': True}
+
+# ---------- KAS MONTHLY CHART ----------
+@api.get('/kas/chart')
+async def kas_chart(bulan: Optional[str] = None):
+    """Group by kategori for a bulan (YYYY-MM). Public."""
+    q = {}
+    if bulan:
+        q = {'tanggal': {'$regex': f'^{bulan}'}}
+    tx = await db.kas_tx.find(q).to_list(5000)
+    agg = {}
+    for t in tx:
+        k = t.get('kategori', 'Lainnya')
+        if k not in agg:
+            agg[k] = {'kategori': k, 'masuk': 0, 'keluar': 0}
+        if t.get('jenis') == 'masuk':
+            agg[k]['masuk'] += t.get('jumlah', 0)
+        else:
+            agg[k]['keluar'] += t.get('jumlah', 0)
+    return sorted(agg.values(), key=lambda x: -(x['masuk'] + x['keluar']))
 
 @api.get('/jadwal-satpam')
 async def list_jadwal_satpam(bulan: Optional[str] = None):

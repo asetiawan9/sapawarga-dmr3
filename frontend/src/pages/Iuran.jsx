@@ -40,7 +40,14 @@ const Iuran = () => {
 
   const load = () => iuranAPI.list().then(setItems).catch(() => {});
   const loadKas = () => kasAPI.get().then((k) => setSaldoKas(k.saldoAkhir || 0)).catch(() => {});
-  useEffect(() => { load(); loadKas(); }, []);
+  useEffect(() => {
+    load(); loadKas();
+    // Realtime polling every 25s
+    const iv = setInterval(() => { load(); loadKas(); }, 25000);
+    const onFocus = () => { load(); loadKas(); };
+    window.addEventListener("focus", onFocus);
+    return () => { clearInterval(iv); window.removeEventListener("focus", onFocus); };
+  }, []);
 
   const filtered = useMemo(() => items.filter((i) => {
     const okQ = !q || (i.blok || "").toLowerCase().includes(q.toLowerCase()) || (i.warga || "").toLowerCase().includes(q.toLowerCase());

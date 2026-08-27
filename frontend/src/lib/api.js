@@ -63,6 +63,13 @@ export const galeriAPI = { list: () => API.get("/galeri").then((r) => r.data), c
 export const umkmAPI = { list: () => API.get("/umkm").then((r) => r.data), create: (d) => API.post("/umkm", d).then((r) => r.data), update: (id, d) => API.put(`/umkm/${id}`, d).then((r) => r.data), remove: (id) => API.delete(`/umkm/${id}`).then((r) => r.data) };
 export const wargaInfoAPI = { list: () => API.get("/warga-info").then((r) => r.data), upsert: (d) => API.post("/warga-info", d).then((r) => r.data), update: (id, d) => API.put(`/warga-info/${id}`, d).then((r) => r.data), remove: (id) => API.delete(`/warga-info/${id}`).then((r) => r.data) };
 export const publicAPI = { summary: () => API.get("/public/summary").then((r) => r.data) };
+export const satpamPersonelAPI = {
+  list: () => API.get("/satpam/personel").then((r) => r.data),
+  create: (d) => API.post("/satpam/personel", d).then((r) => r.data),
+  update: (id, d) => API.put(`/satpam/personel/${id}`, d).then((r) => r.data),
+  remove: (id) => API.delete(`/satpam/personel/${id}`).then((r) => r.data),
+};
+export const kasChartAPI = { get: (bulan) => API.get("/kas/chart", { params: bulan ? { bulan } : {} }).then((r) => r.data) };
 export const satpamAPI = {
   groups: () => API.get("/satpam/groups").then((r) => r.data),
   list: (bulan) => API.get("/jadwal-satpam", { params: bulan ? { bulan } : {} }).then((r) => r.data),

@@ -20,6 +20,7 @@ const MENU = [
   { key: "laporan", to: "/laporan", label: "Laporan Kejadian", icon: AlertTriangle },
   { key: "kegiatan", to: "/kegiatan", label: "Kegiatan", icon: CalendarDays },
   { key: "jadwal-satpam", to: "/jadwal-satpam", label: "Jadwal Satpam", icon: ShieldCheck },
+  { key: "identitas-satpam", to: "/identitas-satpam", label: "Identitas Satpam", icon: ShieldCheck, adminOnly: true },
   { key: "galeri", to: "/galeri", label: "Galeri", icon: Image },
   { key: "surat", to: "/surat", label: "Surat Menyurat", icon: FileText },
   { key: "umkm", to: "/umkm", label: "UMKM Warga", icon: Store },

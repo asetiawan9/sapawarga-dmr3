@@ -344,6 +344,15 @@ SATPAM_GROUPS = {
     'G3': {'nama': 'GROUP 3', 'personel': ['Mang Ajay', 'Fadil']},
 }
 
+SEED_SATPAM_PERSONEL = [
+    {'nama': 'Mang Iki', 'kontak': '0812-3456-1101', 'group_key': 'G1', 'foto': ''},
+    {'nama': 'Mang Roni', 'kontak': '0812-3456-1102', 'group_key': 'G1', 'foto': ''},
+    {'nama': 'Mang Sandi', 'kontak': '0812-3456-1103', 'group_key': 'G2', 'foto': ''},
+    {'nama': 'Mang Ende', 'kontak': '0812-3456-1104', 'group_key': 'G2', 'foto': ''},
+    {'nama': 'Mang Ajay', 'kontak': '0812-3456-1105', 'group_key': 'G3', 'foto': ''},
+    {'nama': 'Fadil', 'kontak': '0812-3456-1106', 'group_key': 'G3', 'foto': ''},
+]
+
 def build_jadwal_satpam():
     """Generate satpam schedule Aug 1, 2025 - Dec 31, 2026 with rotation:
     D1-Pagi: G1, D1-Malam: G2, D2-Pagi: G3, D2-Malam: G1, D3-Pagi: G2, D3-Malam: G3, then repeat.

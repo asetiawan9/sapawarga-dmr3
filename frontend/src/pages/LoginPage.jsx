@@ -6,7 +6,7 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Card, CardContent } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
-import { Eye, EyeOff, Loader2, ArrowRight, PhoneCall, CreditCard, Wallet, ArrowUpRight, ArrowDownRight, AlertTriangle, Copy, LogIn } from "lucide-react";
+import { Eye, EyeOff, Loader2, ArrowRight, PhoneCall, CreditCard, Wallet, ArrowUpRight, ArrowDownRight, AlertTriangle, Copy, LogIn, Shield, Sun, Moon, User as UserIcon } from "lucide-react";
 import { toast } from "sonner";
 import WIBClock from "../components/WIBClock";
 import { publicAPI } from "../lib/api";
@@ -25,7 +25,13 @@ const LoginPage = () => {
   const [summary, setSummary] = useState(null);
 
   useEffect(() => {
-    publicAPI.summary().then(setSummary).catch(() => {});
+    const fetchSummary = () => publicAPI.summary().then(setSummary).catch(() => {});
+    fetchSummary();
+    // Auto-refresh every 20s for realtime feel; also on window focus
+    const iv = setInterval(fetchSummary, 20000);
+    const onFocus = () => fetchSummary();
+    window.addEventListener("focus", onFocus);
+    return () => { clearInterval(iv); window.removeEventListener("focus", onFocus); };
   }, []);
 
   const handleSubmit = async (e) => {
@@ -177,6 +183,37 @@ const LoginPage = () => {
             <div className="text-xs text-slate-500 mt-3 leading-relaxed">Untuk laporan keamanan, gangguan lingkungan, atau situasi darurat di area komplek DM Residence.</div>
           </CardContent></Card>
         </div>
+
+        {/* SATPAM SEDANG BERTUGAS */}
+        {summary?.on_duty && (
+          <Card className="border-2 border-emerald-200 bg-gradient-to-br from-slate-900 to-emerald-900 text-white overflow-hidden">
+            <CardContent className="p-6 relative">
+              <div className="absolute -right-16 -top-16 h-56 w-56 rounded-full bg-emerald-500/10" />
+              <div className="relative">
+                <div className="flex items-center gap-2 mb-4">
+                  <div className="h-10 w-10 rounded-lg bg-white/15 grid place-items-center">
+                    {summary.on_duty.shift === "pagi" ? <Sun className="h-5 w-5 text-amber-300" /> : <Moon className="h-5 w-5 text-indigo-300" />}
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-lg" style={{ fontFamily: "Poppins, sans-serif" }}>Satpam Sedang Bertugas</h3>
+                    <div className="text-xs text-emerald-100/80">Shift <span className="uppercase font-bold text-amber-300">{summary.on_duty.shift}</span> • {summary.on_duty.jam} WIB • {summary.on_duty.group_name || "-"}</div>
+                  </div>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {summary.on_duty.personel?.length > 0 ? summary.on_duty.personel.map((p, i) => (
+                    <div key={i} className="rounded-xl bg-white/10 backdrop-blur border border-white/10 p-4 flex items-center gap-3">
+                      {p.foto ? <img src={p.foto} alt={p.nama} className="h-14 w-14 rounded-full object-cover ring-2 ring-emerald-300" /> : <div className="h-14 w-14 rounded-full bg-white/20 grid place-items-center"><UserIcon className="h-7 w-7 text-white/80" /></div>}
+                      <div className="flex-1 min-w-0">
+                        <div className="font-bold truncate">{p.nama}</div>
+                        {p.kontak && <a href={`tel:${p.kontak.replace(/[^0-9]/g, "")}`} className="flex items-center gap-1 text-xs text-emerald-200 hover:text-emerald-100 mt-1 font-mono"><PhoneCall className="h-3 w-3" />{p.kontak}</a>}
+                      </div>
+                    </div>
+                  )) : <div className="col-span-full text-center py-4 text-emerald-100/60 text-sm italic">Belum ada personel tercatat untuk shift ini</div>}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
       </div>
 

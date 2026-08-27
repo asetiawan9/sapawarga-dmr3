@@ -31,7 +31,7 @@ const Dashboard = () => {
   const [data, setData] = useState({ pengumuman: [], kegiatan: [], kas: { pemasukan: 0, pengeluaran: 0, saldoAkhir: 0 }, iuran: [], laporan: [], users: [] });
 
   useEffect(() => {
-    Promise.all([
+    const fetchAll = () => Promise.all([
       pengumumanAPI.list().catch(() => []),
       kegiatanAPI.list().catch(() => []),
       kasAPI.get().catch(() => ({ pemasukan: 0, pengeluaran: 0, saldoAkhir: 0 })),
@@ -41,6 +41,12 @@ const Dashboard = () => {
     ]).then(([pengumuman, kegiatan, kas, iuran, laporan, users]) =>
       setData({ pengumuman, kegiatan, kas, iuran, laporan, users })
     );
+    fetchAll();
+    // Realtime auto-refresh every 25 seconds
+    const iv = setInterval(fetchAll, 25000);
+    const onFocus = () => fetchAll();
+    window.addEventListener("focus", onFocus);
+    return () => { clearInterval(iv); window.removeEventListener("focus", onFocus); };
   }, []);
 
   const totalWarga = data.users.filter((u) => u.role === "warga").length;

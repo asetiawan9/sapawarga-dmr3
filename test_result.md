@@ -249,6 +249,42 @@ backend:
         agent: "testing"
         comment: "Comprehensive verification after React optimization refactor (useMemo for Context value + ADMIN_ROLES/SUPER_ADMIN_ONLY constants). All 8 test categories passed: 1) Health endpoint returns status ok. 2) Public summary returns correct structure with kas (pemasukan: 35549100, pengeluaran: 23263950, saldoAkhir: 12285150), belum_bayar array (1 item), belum_bayar_count (1), settings.bankAccount='7090123456', settings.footerText contains 'INDRA ARICA'. 3) Blok returns exactly 78 items. 4) Jadwal Satpam for 2025-08 returns 62 shifts with group_key and personel array (2 names). 5) Protected endpoints (iuran, kas, warga-info, users) correctly return 401 without auth. 6) Login endpoint responsive - returns 401 for wrong password and nonexistent email. 7) Settings public endpoint returns settings dict. 8) No 5xx errors on any endpoint. Backend is stable with no regression after frontend refactor."
 
+  - task: "Satpam Personel CRUD API"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "GET /api/satpam/personel (public) returns 6 personnel with correct structure {id, nama, kontak, group_key, foto}. Verified group assignments: G1 has Mang Iki & Mang Roni, G2 has Mang Sandi & Mang Ende, G3 has Mang Ajay & Fadil. Auth guards working correctly: POST/PUT/DELETE endpoints return 401 without token. All requirements met."
+
+  - task: "Kas Chart API"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "GET /api/kas/chart?bulan=2026-08 (public) returns 13 categories with structure {kategori, masuk, keluar}. Verified 'Iuran K3' has masuk=15,450,000 (>0) and 'Gaji Satpam' has keluar=6,830,000 (>0). All requirements met."
+
+  - task: "Public Summary with on_duty field"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "GET /api/public/summary now includes on_duty field with all required subfields: shift (pagi/malam), jam (07:00-18:00 or 18:00-07:00), group_name (string), group_key (G1/G2/G3), personel (array of 2 objects with nama, kontak, foto). Other fields remain intact: kas, belum_bayar, settings.bankAccount='7090123456'. All requirements met."
+
 frontend:
   - task: "Frontend UI"
     implemented: true
@@ -265,12 +301,12 @@ frontend:
 metadata:
   created_by: "testing_agent"
   version: "1.0"
-  test_sequence: 3
+  test_sequence: 4
   run_ui: false
 
 test_plan:
   current_focus:
-    - "React refactor verification completed - all backend APIs stable, no regression detected"
+    - "All 3 new features verified and working: Satpam Personel CRUD, Kas Chart, Public Summary with on_duty"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
@@ -282,3 +318,5 @@ agent_communication:
     message: "Code review verification completed successfully. All 9 test categories passed. Verified after empty catch blocks fix and MOCK_USERS removal. Key findings: 1) GET /api/public/summary returns correct structure with kas (pemasukan/pengeluaran/saldoAkhir), belum_bayar array (78 items), and settings.bankAccount='7090123456'. 2) POST /api/auth/login is responsive and correctly returns 401 for wrong password and unregistered emails. 3) GET /api/blok returns exactly 78 sorted items. 4) GET /api/jadwal-satpam?bulan=2025-08 returns 62 shifts. 5) Protected endpoints (iuran, kas, warga-info) correctly return 401 without auth. 6) No 5xx errors detected on any endpoint. Backend is production-ready with proper authentication and authorization."
   - agent: "testing"
     message: "React optimization refactor verification completed. Tested all backend endpoints after frontend refactor (useMemo for Context value + ADMIN_ROLES/SUPER_ADMIN_ONLY constant extraction). All 8 test categories passed with 100% success rate. No regression detected. Backend APIs remain stable and fully functional. Test script: /app/refactor_verification_test.py. Key validations: public/summary structure correct, blok returns 78 items, jadwal-satpam returns 62 shifts with proper structure, all auth flows working, no 5xx errors. Frontend refactor has zero impact on backend functionality."
+  - agent: "testing"
+    message: "3 NEW FEATURES VERIFICATION COMPLETED (test_sequence: 4). All tests passed (6/6 categories, 30+ individual assertions). Test script: /app/backend_test_new_features.py. RESULTS: 1) Satpam Personel CRUD: GET /api/satpam/personel (public) returns 6 personnel with correct group assignments (G1: Mang Iki & Mang Roni, G2: Mang Sandi & Mang Ende, G3: Mang Ajay & Fadil). Auth guards working (POST/PUT/DELETE require auth, return 401 without token). 2) Kas Chart: GET /api/kas/chart?bulan=2026-08 (public) returns 13 categories with {kategori, masuk, keluar}. Verified 'Iuran K3' masuk=15,450,000 and 'Gaji Satpam' keluar=6,830,000. 3) Public Summary on_duty: GET /api/public/summary includes on_duty field with shift (pagi/malam), jam (07:00-18:00 or 18:00-07:00), group_name, group_key (G1/G2/G3), personel array (2 items with nama/kontak/foto). Other fields intact (kas, belum_bayar, settings.bankAccount='7090123456'). 4) No regression: existing endpoints (blok=78, jadwal-satpam=62, protected endpoints return 401) still working. 5) No 5xx errors on any endpoint. ALL REQUIREMENTS FROM REVIEW REQUEST MET."
