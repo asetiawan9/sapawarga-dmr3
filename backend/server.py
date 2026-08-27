@@ -716,6 +716,16 @@ async def sync_iuran_from_kas(tx: dict):
         for m in BULAN_ID_LIST:
             if _re.search(r'\b' + m + r'\b', ket, _re.IGNORECASE):
                 months_found.append(m)
+        # If any month is prefixed by '+' or 'dan' (e.g. "(+September)"),
+        # the transaction's own month is implicitly included too.
+        additive_pattern = _re.compile(
+            r'(?:\+|&|dan)\s*(?:' + '|'.join(BULAN_ID_LIST) + r')',
+            _re.IGNORECASE,
+        )
+        if months_found and additive_pattern.search(ket):
+            tx_month = BULAN_ID_LIST[month_tx_idx]
+            if tx_month not in months_found:
+                months_found.insert(0, tx_month)
     if not months_found:
         months_found = [BULAN_ID_LIST[month_tx_idx]]
     tanggal_bayar = tanggal
