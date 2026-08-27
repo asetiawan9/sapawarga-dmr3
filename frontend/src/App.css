@@ -1,0 +1,69 @@
+/* Base app styles */
+.App { min-height: 100vh; }
+
+:root {
+  --brand-primary: #047857;
+  --brand-primary-dark: #065f46;
+  --brand-accent: #f59e0b;
+}
+
+body {
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  background: #f8faf9;
+}
+
+.brand-gradient {
+  background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-primary-dark) 100%);
+}
+
+.brand-text { color: var(--brand-primary); }
+.brand-bg { background-color: var(--brand-primary); }
+.brand-bg-dark { background-color: var(--brand-primary-dark); }
+.brand-accent { color: var(--brand-accent); }
+.brand-accent-bg { background-color: var(--brand-accent); }
+.brand-border { border-color: var(--brand-primary); }
+
+.brand-btn {
+  background-color: var(--brand-primary);
+  color: #fff;
+  transition: background-color 200ms ease, transform 150ms ease, box-shadow 200ms ease;
+}
+.brand-btn:hover {
+  background-color: var(--brand-primary-dark);
+  box-shadow: 0 8px 20px -6px rgba(4, 120, 87, 0.4);
+}
+
+.brand-outline-btn {
+  border: 1.5px solid var(--brand-primary);
+  color: var(--brand-primary);
+  background: transparent;
+  transition: background-color 200ms ease, color 200ms ease;
+}
+.brand-outline-btn:hover {
+  background: var(--brand-primary);
+  color: #fff;
+}
+
+.card-hover {
+  transition: transform 200ms ease, box-shadow 250ms ease;
+}
+.card-hover:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 30px -12px rgba(0,0,0,0.12);
+}
+
+.pattern-bg {
+  background-image: radial-gradient(circle at 1px 1px, rgba(4, 120, 87, 0.08) 1px, transparent 0);
+  background-size: 24px 24px;
+}
+
+/* Login bg */
+.login-bg {
+  background:
+    radial-gradient(ellipse at top left, rgba(4, 120, 87, 0.15), transparent 55%),
+    radial-gradient(ellipse at bottom right, rgba(245, 158, 11, 0.12), transparent 60%),
+    linear-gradient(135deg, #f0fdfa 0%, #ecfeff 40%, #fefce8 100%);
+}
+
+.scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 6px; }

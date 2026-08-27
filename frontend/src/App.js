@@ -1,0 +1,64 @@
+import React from "react";
+import "./App.css";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { AppProvider, useApp } from "./context/AppContext";
+import { Toaster } from "./components/ui/sonner";
+import LoginPage from "./pages/LoginPage";
+import DashboardLayout from "./layouts/DashboardLayout";
+import Dashboard from "./pages/Dashboard";
+import Pengumuman from "./pages/Pengumuman";
+import Iuran from "./pages/Iuran";
+import KasRT from "./pages/KasRT";
+import DataWarga from "./pages/DataWarga";
+import LaporanKejadian from "./pages/LaporanKejadian";
+import Kegiatan from "./pages/Kegiatan";
+import Galeri from "./pages/Galeri";
+import SuratMenyurat from "./pages/SuratMenyurat";
+import UMKM from "./pages/UMKM";
+import KontakDarurat from "./pages/KontakDarurat";
+import UserManagement from "./pages/UserManagement";
+import Pengaturan from "./pages/Pengaturan";
+
+const RequireAuth = ({ children, roles }) => {
+  const { user } = useApp();
+  if (!user) return <Navigate to="/login" replace />;
+  if (roles && !roles.includes(user.role)) return <Navigate to="/" replace />;
+  return children;
+};
+
+function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/" element={<RequireAuth><DashboardLayout /></RequireAuth>}>
+        <Route index element={<Dashboard />} />
+        <Route path="pengumuman" element={<Pengumuman />} />
+        <Route path="iuran" element={<Iuran />} />
+        <Route path="kas" element={<RequireAuth roles={["admin", "super_admin"]}><KasRT /></RequireAuth>} />
+        <Route path="data-warga" element={<RequireAuth roles={["admin", "super_admin"]}><DataWarga /></RequireAuth>} />
+        <Route path="laporan" element={<LaporanKejadian />} />
+        <Route path="kegiatan" element={<Kegiatan />} />
+        <Route path="galeri" element={<Galeri />} />
+        <Route path="surat" element={<SuratMenyurat />} />
+        <Route path="umkm" element={<UMKM />} />
+        <Route path="kontak-darurat" element={<KontakDarurat />} />
+        <Route path="user-management" element={<RequireAuth roles={["super_admin"]}><UserManagement /></RequireAuth>} />
+        <Route path="pengaturan" element={<RequireAuth roles={["super_admin"]}><Pengaturan /></RequireAuth>} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+function App() {
+  return (
+    <AppProvider>
+      <BrowserRouter>
+        <AppRoutes />
+        <Toaster position="top-right" richColors />
+      </BrowserRouter>
+    </AppProvider>
+  );
+}
+
+export default App;
