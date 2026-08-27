@@ -13,14 +13,9 @@ export const DEFAULT_THEME = {
   welcomeText: "Aplikasi digital terpadu untuk pengelolaan administrasi Warga DM Residence agar lebih transparan, mudah dan nyaman bagi seluruh penghuni.",
 };
 
-export const MOCK_USERS = [
-  { id: "u1", name: "Super Admin", email: "superadmin@dmr.id", password: "admin123", role: "super_admin", phone: "081234567890", blok: "-", avatar: "", status: "active", joinedAt: "2024-01-01" },
-  { id: "u2", name: "H. Ahmad Suryana", email: "ketua@dmr.id", password: "ketua123", role: "admin", phone: "081234567891", blok: "A-01", avatar: "", status: "active", joinedAt: "2024-01-05" },
-  { id: "u3", name: "Budi Santoso", email: "budi@dmr.id", password: "warga123", role: "warga", phone: "081234567892", blok: "A-02", avatar: "", status: "active", joinedAt: "2024-02-10" },
-  { id: "u4", name: "Siti Rahayu", email: "siti@dmr.id", password: "warga123", role: "warga", phone: "081234567893", blok: "B-05", avatar: "", status: "active", joinedAt: "2024-03-15" },
-  { id: "u5", name: "Deden Kurnia", email: "deden@dmr.id", password: "warga123", role: "warga", phone: "081234567894", blok: "C-12", avatar: "", status: "active", joinedAt: "2024-04-20" },
-  { id: "u6", name: "Nia Kurniasih", email: "nia@dmr.id", password: "warga123", role: "warga", phone: "081234567895", blok: "C-08", avatar: "", status: "pending", joinedAt: "2025-06-15" },
-];
+// Kept only for MENU_ROLES map; user auth is handled server-side via JWT.
+// Demo passwords intentionally removed.
+export const MOCK_USERS = [];
 
 export const MOCK_PENGUMUMAN = [
   { id: "p1", title: "Kerja Bakti Bulanan - Minggu Pagi", category: "Kegiatan", body: "Diberitahukan kepada seluruh warga DM Residence, akan diadakan kerja bakti bulanan pada hari Minggu, 27 Juli 2025 pukul 07.00 WIB. Mari kita bersama menjaga kebersihan lingkungan.", author: "H. Ahmad Suryana", date: "2025-07-20", pinned: true, image: "https://images.unsplash.com/photo-1532629345422-7515f3d16bb6?w=800" },

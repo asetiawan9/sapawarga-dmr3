@@ -9,13 +9,13 @@ export const AppProvider = ({ children }) => {
     try {
       const s = localStorage.getItem("dmr_theme");
       return s ? JSON.parse(s) : DEFAULT_THEME;
-    } catch { return DEFAULT_THEME; }
+    } catch (err) { console.warn("theme parse failed", err); return DEFAULT_THEME; }
   });
   const [user, setUser] = useState(() => {
     try {
       const s = localStorage.getItem("dmr_user");
       return s ? JSON.parse(s) : null;
-    } catch { return null; }
+    } catch (err) { console.warn("user parse failed", err); return null; }
   });
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -58,12 +58,13 @@ export const AppProvider = ({ children }) => {
       try {
         const s = await settingsAPI.get();
         if (mounted && s && Object.keys(s).length) setTheme((t) => ({ ...t, ...s }));
-      } catch (e) { /* ignore */ }
+      } catch (err) { console.warn("Settings fetch failed:", err?.message || err); }
       if (localStorage.getItem("dmr_token")) {
         try {
           const u = await authAPI.me();
           if (mounted) setUser(u);
-        } catch {
+        } catch (err) {
+          console.warn("Session expired:", err?.message || err);
           localStorage.removeItem("dmr_token");
           localStorage.removeItem("dmr_user");
           if (mounted) setUser(null);
@@ -98,13 +99,15 @@ export const AppProvider = ({ children }) => {
   const updateTheme = async (patch) => {
     setTheme((t) => ({ ...t, ...patch }));
     if (user?.role === "super_admin") {
-      try { await settingsAPI.update(patch); } catch (e) { /* keep local */ }
+      try { await settingsAPI.update(patch); }
+      catch (err) { console.warn("Settings save failed:", err?.message || err); }
     }
   };
   const resetTheme = async () => {
     setTheme(DEFAULT_THEME);
     if (user?.role === "super_admin") {
-      try { await settingsAPI.update(DEFAULT_THEME); } catch {}
+      try { await settingsAPI.update(DEFAULT_THEME); }
+      catch (err) { console.warn("Settings reset failed:", err?.message || err); }
     }
   };
 
