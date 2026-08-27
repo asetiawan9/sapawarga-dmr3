@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { PageHeader } from "./Pengumuman";
-import { Settings, Image as ImageIcon, Palette, Type, RotateCcw, Save, MessageSquare, Copy, Eye } from "lucide-react";
+import { Settings, Image as ImageIcon, Palette, Type, RotateCcw, Save, MessageSquare, Copy, Eye, Handshake, Plus, Edit3, Trash2 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { Card, CardContent } from "../components/ui/card";
 import { Button } from "../components/ui/button";
@@ -8,9 +8,10 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
 import { Badge } from "../components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
 import { toast } from "sonner";
-import { reminderAPI } from "../lib/api";
+import { reminderAPI, sponsorAPI } from "../lib/api";
 
 const PRESETS = [
   { name: "Emerald & Gold", primary: "#047857", primaryDark: "#065f46", accent: "#f59e0b" },
@@ -98,6 +99,50 @@ const Pengaturan = () => {
     toast.success("Template dikembalikan ke default (klik Simpan untuk menerapkan)");
   };
 
+  // ===== Sponsors =====
+  const emptySp = { nama: "", logo: "", url: "", startDate: "", endDate: "", active: true };
+  const [sponsors, setSponsors] = useState([]);
+  const [spOpen, setSpOpen] = useState(false);
+  const [spEditing, setSpEditing] = useState(null);
+  const [spForm, setSpForm] = useState(emptySp);
+
+  const loadSponsors = () => sponsorAPI.list().then(setSponsors).catch(() => {});
+  useEffect(() => { loadSponsors(); }, []);
+
+  const spReadFile = (e) => {
+    const file = e.target.files?.[0]; if (!file) return;
+    if (file.size > 1 * 1024 * 1024) { toast.error("Logo maksimal 1MB"); return; }
+    const r = new FileReader();
+    r.onload = (ev) => setSpForm((f) => ({ ...f, logo: ev.target.result }));
+    r.readAsDataURL(file);
+  };
+
+  const spOpenNew = () => { setSpEditing(null); setSpForm(emptySp); setSpOpen(true); };
+  const spOpenEdit = (s) => { setSpEditing(s); setSpForm({ ...emptySp, ...s }); setSpOpen(true); };
+  const spSave = async () => {
+    if (!spForm.nama || !spForm.logo || !spForm.startDate || !spForm.endDate) {
+      toast.error("Nama, logo, tanggal mulai & berakhir wajib diisi"); return;
+    }
+    try {
+      if (spEditing) { await sponsorAPI.update(spEditing.id, spForm); toast.success("Sponsor diperbarui"); }
+      else { await sponsorAPI.create(spForm); toast.success("Sponsor ditambahkan"); }
+      setSpOpen(false); loadSponsors();
+    } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
+  };
+  const spRemove = async (s) => {
+    if (!window.confirm(`Hapus sponsor "${s.nama}"?`)) return;
+    try { await sponsorAPI.remove(s.id); toast.success("Sponsor dihapus"); loadSponsors(); }
+    catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
+  };
+
+  const sponsorStatus = (s) => {
+    const today = new Date().toISOString().slice(0, 10);
+    if (!s.active) return { label: "Nonaktif", cls: "bg-slate-100 text-slate-600" };
+    if (today < s.startDate) return { label: "Belum Mulai", cls: "bg-amber-100 text-amber-800" };
+    if (today > s.endDate) return { label: "Kadaluarsa", cls: "bg-red-100 text-red-700" };
+    return { label: "Aktif", cls: "bg-emerald-100 text-emerald-800" };
+  };
+
   return (
     <div>
       <PageHeader title="Pengaturan Aplikasi" subtitle="Kustomisasi tampilan aplikasi (khusus Super Admin)" icon={Settings}
@@ -110,6 +155,7 @@ const Pengaturan = () => {
           <TabsTrigger value="info" data-testid="tab-info"><Type className="h-4 w-4 mr-1" />Info Warga & Footer</TabsTrigger>
           <TabsTrigger value="theme" data-testid="tab-theme"><Palette className="h-4 w-4 mr-1" />Tema Warna</TabsTrigger>
           <TabsTrigger value="reminder" data-testid="tab-reminder"><MessageSquare className="h-4 w-4 mr-1" />Template Reminder</TabsTrigger>
+          <TabsTrigger value="sponsors" data-testid="tab-sponsors"><Handshake className="h-4 w-4 mr-1" />Sponsor</TabsTrigger>
         </TabsList>
         <TabsContent value="hero">
           <Card><CardContent className="p-6">
@@ -264,6 +310,78 @@ const Pengaturan = () => {
               <b>Catatan:</b> Template akan tersimpan saat Anda klik tombol <b>Simpan</b> di kanan atas. Perubahan berlaku untuk pengiriman berikutnya (baik manual maupun otomatis 1–10 tiap bulan).
             </div>
           </CardContent></Card>
+        </TabsContent>
+        <TabsContent value="sponsors">
+          <Card><CardContent className="p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="font-bold text-slate-800">Sponsor / Iklan di Beranda</h3>
+                <p className="text-xs text-slate-500 mt-1">Logo sponsor yang periode kontraknya aktif otomatis tampil di halaman Beranda.</p>
+              </div>
+              <Button className="brand-btn" onClick={spOpenNew} data-testid="sponsor-add-btn"><Plus className="h-4 w-4 mr-1" />Tambah Sponsor</Button>
+            </div>
+            {sponsors.length === 0 ? (
+              <div className="rounded-xl border-2 border-dashed border-slate-200 py-10 text-center text-slate-400">
+                Belum ada sponsor terdaftar. Klik "Tambah Sponsor" untuk memulai.
+              </div>
+            ) : (
+              <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {sponsors.map((s) => {
+                  const st = sponsorStatus(s);
+                  return (
+                    <div key={s.id} className="rounded-xl border border-slate-200 bg-white p-4 flex gap-3 hover:shadow-md transition" data-testid={`sponsor-card-${s.id}`}>
+                      <img src={s.logo} alt={s.nama} className="h-16 w-16 object-contain rounded-md bg-slate-50 border" />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <div className="font-bold text-slate-800 truncate">{s.nama}</div>
+                          <Badge className={`${st.cls} hover:${st.cls}`}>{st.label}</Badge>
+                        </div>
+                        <div className="text-xs text-slate-500 mt-1">{s.startDate} — {s.endDate}</div>
+                        {s.url && <div className="text-[10px] text-blue-600 truncate mt-1">{s.url}</div>}
+                        <div className="flex gap-1 mt-2">
+                          <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => spOpenEdit(s)}><Edit3 className="h-3.5 w-3.5" /></Button>
+                          <Button size="sm" variant="ghost" className="h-7 px-2 text-red-600" onClick={() => spRemove(s)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent></Card>
+
+          <Dialog open={spOpen} onOpenChange={setSpOpen}>
+            <DialogContent>
+              <DialogHeader><DialogTitle>{spEditing ? "Edit Sponsor" : "Tambah Sponsor"}</DialogTitle></DialogHeader>
+              <div className="space-y-3">
+                <div><Label>Nama Sponsor *</Label><Input value={spForm.nama} onChange={(e) => setSpForm({ ...spForm, nama: e.target.value })} placeholder="Contoh: Toko Berkah Jaya" /></div>
+                <div>
+                  <Label>Logo *</Label>
+                  <div className="flex items-center gap-3 mt-1">
+                    {spForm.logo ? <img src={spForm.logo} alt="logo" className="h-16 w-24 object-contain rounded bg-slate-50 border" /> : <div className="h-16 w-24 rounded border-2 border-dashed grid place-items-center text-slate-400"><ImageIcon className="h-5 w-5" /></div>}
+                    <div>
+                      <input type="file" accept="image/*" id="sp-logo" className="hidden" onChange={spReadFile} />
+                      <Label htmlFor="sp-logo" className="cursor-pointer inline-block px-3 py-2 rounded-md brand-btn text-white text-sm">Unggah Logo</Label>
+                    </div>
+                  </div>
+                  <Input value={spForm.logo || ""} onChange={(e) => setSpForm({ ...spForm, logo: e.target.value })} placeholder="Atau paste URL logo..." className="mt-2" />
+                </div>
+                <div><Label>URL Website (opsional)</Label><Input value={spForm.url} onChange={(e) => setSpForm({ ...spForm, url: e.target.value })} placeholder="https://..." /></div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div><Label>Tanggal Mulai *</Label><Input type="date" value={spForm.startDate} onChange={(e) => setSpForm({ ...spForm, startDate: e.target.value })} /></div>
+                  <div><Label>Tanggal Berakhir *</Label><Input type="date" value={spForm.endDate} onChange={(e) => setSpForm({ ...spForm, endDate: e.target.value })} /></div>
+                </div>
+                <label className="flex items-center gap-2 text-sm mt-2">
+                  <input type="checkbox" checked={spForm.active} onChange={(e) => setSpForm({ ...spForm, active: e.target.checked })} className="h-4 w-4 accent-emerald-600" />
+                  <span>Aktif (tampil di beranda dalam periode kontrak)</span>
+                </label>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setSpOpen(false)}>Batal</Button>
+                <Button className="brand-btn" onClick={spSave} data-testid="sponsor-save-btn">{spEditing ? "Simpan" : "Tambah"}</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </TabsContent>
       </Tabs>
     </div>

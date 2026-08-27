@@ -204,6 +204,34 @@ class KegiatanIn(BaseModel):
     lokasi: str
     pj: str
     image: str = ''
+    photos: List[str] = []
+    deskripsi: str = ''
+
+class KegiatanPatch(BaseModel):
+    nama: Optional[str] = None
+    tanggal: Optional[str] = None
+    jam: Optional[str] = None
+    lokasi: Optional[str] = None
+    pj: Optional[str] = None
+    image: Optional[str] = None
+    photos: Optional[List[str]] = None
+    deskripsi: Optional[str] = None
+
+class SponsorIn(BaseModel):
+    nama: str
+    logo: str
+    url: str = ''
+    startDate: str  # YYYY-MM-DD
+    endDate: str
+    active: bool = True
+
+class SponsorPatch(BaseModel):
+    nama: Optional[str] = None
+    logo: Optional[str] = None
+    url: Optional[str] = None
+    startDate: Optional[str] = None
+    endDate: Optional[str] = None
+    active: Optional[bool] = None
 
 class GaleriIn(BaseModel):
     title: str
@@ -529,6 +557,19 @@ async def public_summary():
                 sudah_via_kas.add(bk)
     belum_set = belum_set - sudah_via_kas
     belum_bloks = sorted(belum_set, key=lambda x: (x[0], int(''.join(c for c in x[1:] if c.isdigit()) or 0)))
+    # Sponsor aktif (in periode kontrak)
+    tanggal_now = now.strftime('%Y-%m-%d')
+    sponsors_active = await db.sponsors.find({
+        'active': True,
+        'startDate': {'$lte': tanggal_now},
+        'endDate': {'$gte': tanggal_now},
+    }).sort('startDate', 1).to_list(50)
+    sponsors_active_out = [{'nama': sp.get('nama'), 'logo': sp.get('logo'), 'url': sp.get('url', ''), 'endDate': sp.get('endDate')} for sp in sponsors_active]
+
+    # Kegiatan mendatang (>= hari ini, urut tanggal)
+    kegiatan_upcoming = await db.kegiatan.find({'tanggal': {'$gte': tanggal_now}}).sort('tanggal', 1).to_list(5)
+    kegiatan_out = [{'nama': k.get('nama'), 'tanggal': k.get('tanggal'), 'jam': k.get('jam'), 'lokasi': k.get('lokasi')} for k in kegiatan_upcoming]
+
     # Kontak Pos Satpam: prefer live from kontak collection, fallback settings
     kontak_satpam = await db.kontak.find_one({'$or': [{'nama': {'$regex': 'Satpam', '$options': 'i'}}, {'kategori': {'$regex': 'Keamanan|Satpam', '$options': 'i'}}]})
     pos_satpam_live = (kontak_satpam or {}).get('nomor')
@@ -561,6 +602,8 @@ async def public_summary():
             'bankAccount': s.get('bankAccount'),
             'bankHolder': s.get('bankHolder'),
         },
+        'sponsors': sponsors_active_out,
+        'kegiatan': kegiatan_out,
     }
 
 # ---------- WARGA INFO (per blok) ----------
@@ -980,10 +1023,49 @@ async def create_kegiatan(data: KegiatanIn, user=Depends(require_roles('admin', 
     await db.kegiatan.insert_one(doc)
     return _clean(dict(doc))
 
+@api.put('/kegiatan/{kid}')
+async def update_kegiatan(kid: str, data: KegiatanPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    if not patch:
+        raise HTTPException(400, 'No changes')
+    r = await db.kegiatan.update_one({'id': kid}, {'$set': patch})
+    if r.matched_count == 0:
+        raise HTTPException(404, 'Not found')
+    doc = await db.kegiatan.find_one({'id': kid})
+    return _clean(dict(doc))
+
 @api.delete('/kegiatan/{kid}')
 async def delete_kegiatan(kid: str, user=Depends(require_roles('admin', 'super_admin'))):
     await db.kegiatan.delete_one({'id': kid})
     return {'ok': True}
+
+# ---------- SPONSOR ----------
+@api.get('/sponsors')
+async def list_sponsors():
+    rows = await db.sponsors.find().sort('startDate', 1).to_list(500)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/sponsors')
+async def create_sponsor(data: SponsorIn, user=Depends(require_roles('admin', 'super_admin'))):
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4())}
+    await db.sponsors.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.put('/sponsors/{sid}')
+async def update_sponsor(sid: str, data: SponsorPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    if not patch:
+        raise HTTPException(400, 'No changes')
+    r = await db.sponsors.update_one({'id': sid}, {'$set': patch})
+    if r.matched_count == 0:
+        raise HTTPException(404, 'Not found')
+    return _clean(dict(await db.sponsors.find_one({'id': sid})))
+
+@api.delete('/sponsors/{sid}')
+async def delete_sponsor(sid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    await db.sponsors.delete_one({'id': sid})
+    return {'ok': True}
+
 
 # ---------- GALERI ----------
 @api.get('/galeri')

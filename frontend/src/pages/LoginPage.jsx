@@ -6,7 +6,7 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Card, CardContent } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
-import { Eye, EyeOff, Loader2, ArrowRight, PhoneCall, CreditCard, Wallet, ArrowUpRight, ArrowDownRight, AlertTriangle, Copy, LogIn, Shield, Sun, Moon, User as UserIcon } from "lucide-react";
+import { Eye, EyeOff, Loader2, ArrowRight, PhoneCall, CreditCard, Wallet, ArrowUpRight, ArrowDownRight, AlertTriangle, Copy, LogIn, Shield, Sun, Moon, User as UserIcon, Radio, ExternalLink, Calendar } from "lucide-react";
 import { toast } from "sonner";
 import WIBClock from "../components/WIBClock";
 import { publicAPI } from "../lib/api";
@@ -77,7 +77,7 @@ const LoginPage = () => {
             <WIBClock compact className="bg-white/90 backdrop-blur px-3 py-2 rounded-full hidden md:flex" />
             <Dialog open={loginOpen} onOpenChange={setLoginOpen}>
               <DialogTrigger asChild>
-                <Button className="bg-white text-emerald-800 hover:bg-emerald-50 font-semibold shadow-lg"><LogIn className="h-4 w-4 mr-2" />Masuk / Login</Button>
+                <Button className="bg-white text-emerald-800 hover:bg-emerald-50 font-semibold shadow-lg" data-testid="landing-login-btn"><LogIn className="h-4 w-4 mr-2" />Masuk / Login</Button>
               </DialogTrigger>
               <DialogContent className="max-w-md">
                 <DialogHeader><DialogTitle className="text-xl">Masuk ke Akun Anda</DialogTitle></DialogHeader>
@@ -96,6 +96,9 @@ const LoginPage = () => {
           </div>
         </div>
       </div>
+
+      {/* RUNNING TEXT / MARQUEE */}
+      {summary && <RunningTextBar summary={summary} formatIDR={formatIDR} />}
 
       {/* HERO with image */}
       <div className="relative min-h-[600px] lg:min-h-[720px] overflow-hidden">
@@ -159,23 +162,52 @@ const LoginPage = () => {
 
         {/* Belum Bayar & Kontak Satpam */}
         <div className="grid lg:grid-cols-3 gap-4">
-          <Card className="lg:col-span-2 border-slate-100"><CardContent className="p-6">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-5 w-5 text-amber-500" />
-                <h3 className="font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Blok Belum Bayar K3/IPL {summary?.bulan_now}</h3>
+          <Card className="lg:col-span-2 border-2 border-amber-200 bg-gradient-to-br from-amber-50 via-white to-rose-50 overflow-hidden">
+            <CardContent className="p-5">
+              <div className="flex items-start gap-4">
+                {/* Apologetic illustration (inline SVG, small size) */}
+                <div className="hidden sm:block shrink-0" aria-hidden="true">
+                  <svg viewBox="0 0 120 120" className="h-24 w-24">
+                    <defs>
+                      <linearGradient id="apoGrad" x1="0" x2="1" y1="0" y2="1">
+                        <stop offset="0%" stopColor="#fef3c7" />
+                        <stop offset="100%" stopColor="#fecaca" />
+                      </linearGradient>
+                    </defs>
+                    <circle cx="60" cy="60" r="55" fill="url(#apoGrad)" />
+                    {/* Bowing person */}
+                    <circle cx="60" cy="42" r="12" fill="#fde68a" stroke="#f59e0b" strokeWidth="1.5" />
+                    <path d="M60 54 Q45 62 42 82 L52 85 Q56 72 60 68 Q64 72 68 85 L78 82 Q75 62 60 54 Z" fill="#f59e0b" />
+                    <ellipse cx="55" cy="41" rx="1.2" ry="1.8" fill="#78350f" />
+                    <ellipse cx="65" cy="41" rx="1.2" ry="1.8" fill="#78350f" />
+                    <path d="M55 47 Q60 50 65 47" fill="none" stroke="#78350f" strokeWidth="1.4" strokeLinecap="round" />
+                    {/* Prayer hands */}
+                    <path d="M52 74 L60 66 L68 74 Z" fill="#fde68a" stroke="#f59e0b" strokeWidth="1.2" />
+                    {/* Sweat drop */}
+                    <path d="M75 34 Q72 40 75 42 Q78 40 75 34" fill="#60a5fa" opacity="0.8" />
+                    <text x="60" y="112" textAnchor="middle" fontSize="9" fill="#92400e" fontWeight="700" fontFamily="sans-serif">MOHON MAAF</text>
+                  </svg>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <AlertTriangle className="h-4 w-4 text-amber-600" />
+                    <h3 className="font-bold text-amber-900 text-base" style={{ fontFamily: "Poppins, sans-serif" }}>Blok Belum Bayar K3/IPL {summary?.bulan_now}</h3>
+                    <Badge className="bg-amber-500 text-white hover:bg-amber-500" data-testid="landing-belum-count">{summary?.belum_bayar_count || 0} / {summary?.total_blok || 78}</Badge>
+                  </div>
+                  <p className="text-xs text-amber-800 italic mt-1">
+                    "Mohon maaf 🙏 diinformasikan blok berikut belum melunasi iuran bulan ini. Bila sudah bayar mohon abaikan pesan ini."
+                  </p>
+                  {summary?.belum_bayar?.length ? (
+                    <div className="flex flex-wrap gap-1 mt-3 max-h-24 overflow-y-auto scrollbar-thin pr-1">
+                      {summary.belum_bayar.map((b) => (
+                        <span key={b} className="px-2 py-0.5 rounded-md bg-white text-rose-700 border border-rose-200 text-[11px] font-bold shadow-sm">{b}</span>
+                      ))}
+                    </div>
+                  ) : <div className="text-sm text-emerald-600 font-semibold mt-3">🎉 Alhamdulillah, semua blok sudah bayar bulan ini!</div>}
+                </div>
               </div>
-              <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">{summary?.belum_bayar_count || 0} / {summary?.total_blok || 78} blok</Badge>
-            </div>
-            {summary?.belum_bayar?.length ? (
-              <div className="flex flex-wrap gap-1.5 max-h-56 overflow-y-auto scrollbar-thin">
-                {summary.belum_bayar.map((b) => (
-                  <span key={b} className="px-2.5 py-1 rounded-md bg-red-50 text-red-700 border border-red-100 text-xs font-bold">{b}</span>
-                ))}
-              </div>
-            ) : <div className="text-sm text-emerald-600 font-semibold text-center py-6">🎉 Semua blok sudah bayar bulan ini!</div>}
-            <div className="mt-4 pt-4 border-t border-slate-100 text-xs text-slate-500">💡 Pembayaran ditransfer ke rekening di atas atau tunai ke Bendahara. Konfirmasi via WA setelah transfer.</div>
-          </CardContent></Card>
+            </CardContent>
+          </Card>
 
           <Card className="border-slate-100 bg-gradient-to-br from-blue-50 to-white"><CardContent className="p-6">
             <div className="flex items-center gap-2 mb-4"><PhoneCall className="h-5 w-5 text-blue-600" /><h3 className="font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Kontak Pos Satpam</h3></div>
@@ -221,6 +253,38 @@ const LoginPage = () => {
           </Card>
         )}
 
+        {/* SPONSOR STRIP */}
+        <Card className="border-slate-100">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+              <div>
+                <h3 className="font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Terima Kasih kepada Sponsor Kami</h3>
+                <p className="text-xs text-slate-500">Sponsor yang mendukung program-program Warga DM Residence</p>
+              </div>
+              {summary?.sponsors?.length > 0 && <Badge variant="secondary" className="bg-emerald-100 text-emerald-800">{summary.sponsors.length} sponsor aktif</Badge>}
+            </div>
+            {summary?.sponsors?.length ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3" data-testid="sponsor-grid">
+                {summary.sponsors.map((sp, i) => {
+                  const inner = <>
+                    <img src={sp.logo} alt={sp.nama} className="max-h-16 max-w-full object-contain" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                    <div className="mt-2 text-[11px] font-semibold text-slate-700 text-center truncate w-full">{sp.nama}</div>
+                  </>;
+                  const cls = "flex flex-col items-center justify-center h-28 rounded-xl border border-slate-200 bg-white hover:border-emerald-300 hover:shadow-md transition p-3";
+                  return sp.url
+                    ? <a key={i} href={sp.url} target="_blank" rel="noreferrer" className={cls}>{inner}</a>
+                    : <div key={i} className={cls}>{inner}</div>;
+                })}
+              </div>
+            ) : (
+              <div className="rounded-xl border-2 border-dashed border-slate-200 py-10 text-center text-slate-400 text-sm">
+                <ExternalLink className="h-6 w-6 mx-auto mb-2 opacity-50" />
+                Belum ada sponsor aktif. Space ini dapat diisi oleh Admin di menu Pengaturan.
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
       </div>
 
       {/* Footer */}
@@ -234,3 +298,42 @@ const LoginPage = () => {
 };
 
 export default LoginPage;
+
+// Running text bar: shows Kas, Saldo, Belum bayar, Kegiatan mendatang
+const RunningTextBar = ({ summary, formatIDR }) => {
+  const items = [];
+  const k = summary?.kas || {};
+  items.push({ icon: "💰", text: `Pemasukan Kas: ${formatIDR(k.pemasukan)}` });
+  items.push({ icon: "💸", text: `Pengeluaran Kas: ${formatIDR(k.pengeluaran)}` });
+  items.push({ icon: "🏦", text: `Saldo Akhir Kas RT: ${formatIDR(k.saldoAkhir)}` });
+  if (summary?.belum_bayar_count > 0) {
+    const list = (summary.belum_bayar || []).slice(0, 12).join(", ");
+    const more = summary.belum_bayar_count > 12 ? ` +${summary.belum_bayar_count - 12} lagi` : "";
+    items.push({ icon: "⚠️", text: `Belum Bayar ${summary.bulan_now}: ${list}${more}` });
+  } else {
+    items.push({ icon: "🎉", text: `Alhamdulillah semua blok sudah bayar ${summary?.bulan_now}` });
+  }
+  (summary?.kegiatan || []).forEach((kg) => {
+    items.push({ icon: "📅", text: `Agenda ${kg.tanggal} ${kg.jam || ""} — ${kg.nama} @ ${kg.lokasi || "-"}` });
+  });
+  const sep = " • ";
+  const line = items.map((it) => `${it.icon} ${it.text}`).join(sep);
+  return (
+    <div className="relative z-20 bg-gradient-to-r from-emerald-700 via-emerald-800 to-emerald-700 text-emerald-50 text-sm shadow-md border-t border-b border-emerald-900/40" data-testid="landing-running-text">
+      <div className="max-w-7xl mx-auto flex items-center gap-3 px-4 lg:px-8 h-9 overflow-hidden">
+        <span className="shrink-0 flex items-center gap-1.5 bg-amber-400 text-amber-950 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider">
+          <Radio className="h-3 w-3 animate-pulse" />Live
+        </span>
+        <div className="flex-1 overflow-hidden">
+          <div className="flex whitespace-nowrap will-change-transform" style={{ animation: "dmr-marquee 55s linear infinite" }}>
+            <span className="pr-16">{line}</span>
+            <span className="pr-16" aria-hidden="true">{line}</span>
+          </div>
+        </div>
+      </div>
+      <style>{`
+        @keyframes dmr-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+      `}</style>
+    </div>
+  );
+};

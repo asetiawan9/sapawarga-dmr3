@@ -68,7 +68,8 @@ export const laporanAPI = {
   create: (data) => API.post("/laporan", data).then((r) => r.data),
   update: (id, data) => API.put(`/laporan/${id}`, data).then((r) => r.data),
 };
-export const kegiatanAPI = { list: () => API.get("/kegiatan").then((r) => r.data), create: (d) => API.post("/kegiatan", d).then((r) => r.data), remove: (id) => API.delete(`/kegiatan/${id}`).then((r) => r.data) };
+export const kegiatanAPI = { list: () => API.get("/kegiatan").then((r) => r.data), create: (d) => API.post("/kegiatan", d).then((r) => r.data), update: (id, d) => API.put(`/kegiatan/${id}`, d).then((r) => r.data), remove: (id) => API.delete(`/kegiatan/${id}`).then((r) => r.data) };
+export const sponsorAPI = { list: () => API.get("/sponsors").then((r) => r.data), create: (d) => API.post("/sponsors", d).then((r) => r.data), update: (id, d) => API.put(`/sponsors/${id}`, d).then((r) => r.data), remove: (id) => API.delete(`/sponsors/${id}`).then((r) => r.data) };
 export const suratAPI = { list: () => API.get("/surat").then((r) => r.data), create: (d) => API.post("/surat", d).then((r) => r.data), update: (id, d) => API.put(`/surat/${id}`, d).then((r) => r.data) };
 export const kontakAPI = { list: () => API.get("/kontak").then((r) => r.data), create: (d) => API.post("/kontak", d).then((r) => r.data), update: (id, d) => API.put(`/kontak/${id}`, d).then((r) => r.data), remove: (id) => API.delete(`/kontak/${id}`).then((r) => r.data) };
 export const galeriAPI = { list: () => API.get("/galeri").then((r) => r.data), create: (d) => API.post("/galeri", d).then((r) => r.data), update: (id, d) => API.put(`/galeri/${id}`, d).then((r) => r.data), remove: (id) => API.delete(`/galeri/${id}`).then((r) => r.data) };
