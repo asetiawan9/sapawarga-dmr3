@@ -1,15 +1,17 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { PageHeader } from "./Pengumuman";
 import { Image as ImageIcon, X } from "lucide-react";
-import { MOCK_GALERI } from "../mock/mock";
+import { galeriAPI } from "../lib/api";
 
 const Galeri = () => {
+  const [items, setItems] = useState([]);
   const [preview, setPreview] = useState(null);
+  useEffect(() => { galeriAPI.list().then(setItems).catch(() => {}); }, []);
   return (
     <div>
       <PageHeader title="Galeri" subtitle="Dokumentasi kegiatan warga" icon={ImageIcon} />
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-        {MOCK_GALERI.map((g) => (
+        {items.map((g) => (
           <button key={g.id} onClick={() => setPreview(g)} className="group relative overflow-hidden rounded-xl aspect-square bg-slate-100 shadow-sm">
             <img src={g.url} alt={g.title} className="absolute inset-0 w-full h-full object-cover transition duration-300 group-hover:scale-110" />
             <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent opacity-0 group-hover:opacity-100 transition" />

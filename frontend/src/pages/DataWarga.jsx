@@ -1,15 +1,16 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { PageHeader } from "./Pengumuman";
 import { Users, Search, Mail, Phone, Home } from "lucide-react";
-import { useApp } from "../context/AppContext";
 import { Card, CardContent } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { Badge } from "../components/ui/badge";
 import { Avatar, AvatarFallback } from "../components/ui/avatar";
+import { usersAPI } from "../lib/api";
 
 const DataWarga = () => {
-  const { users } = useApp();
+  const [users, setUsers] = useState([]);
   const [q, setQ] = useState("");
+  useEffect(() => { usersAPI.list().then(setUsers).catch(() => {}); }, []);
   const warga = users.filter((u) => u.role === "warga");
   const filtered = warga.filter((u) => u.name.toLowerCase().includes(q.toLowerCase()) || u.blok.toLowerCase().includes(q.toLowerCase()));
 

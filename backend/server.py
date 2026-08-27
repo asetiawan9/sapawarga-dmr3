@@ -1,89 +1,457 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
-import os
-import logging
+from passlib.context import CryptContext
+from pydantic import BaseModel, Field, EmailStr
+from typing import List, Optional, Literal
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
+import os, uuid, jwt, logging
 
+from seed_data import SEED_USERS, SEED_SETTINGS, SEED_PENGUMUMAN, SEED_IURAN, SEED_KAS, SEED_LAPORAN, SEED_KEGIATAN, SEED_GALERI, SEED_KONTAK, SEED_SURAT, SEED_UMKM
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+MONGO_URL = os.environ['MONGO_URL']
+DB_NAME = os.environ['DB_NAME']
+JWT_SECRET = os.environ.get('JWT_SECRET', 'dmr-warga-secret-key-change-in-prod-2025')
+JWT_ALGO = 'HS256'
+JWT_EXPIRE_HOURS = 24 * 7
 
-# Create the main app without a prefix
-app = FastAPI()
+client = AsyncIOMotorClient(MONGO_URL)
+db = client[DB_NAME]
 
-# Create a router with the /api prefix
-api_router = APIRouter(prefix="/api")
+pwd_ctx = CryptContext(schemes=['bcrypt'], deprecated='auto')
+app = FastAPI(title='WARGA RT DMR API')
+api = APIRouter(prefix='/api')
+security = HTTPBearer(auto_error=False)
+logger = logging.getLogger('dmr')
+logging.basicConfig(level=logging.INFO)
 
+# ---------- Models ----------
+class LoginIn(BaseModel):
+    email: str
+    password: str
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+class UserOut(BaseModel):
+    id: str
+    name: str
+    email: str
+    role: str
+    phone: str = ''
+    blok: str = ''
+    status: str = 'active'
+    joinedAt: str = ''
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class UserIn(BaseModel):
+    name: str
+    email: str
+    password: str
+    role: str = 'warga'
+    phone: str = ''
+    blok: str = ''
+    status: str = 'active'
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
+class UserPatch(BaseModel):
+    name: Optional[str] = None
+    email: Optional[str] = None
+    password: Optional[str] = None
+    role: Optional[str] = None
+    phone: Optional[str] = None
+    blok: Optional[str] = None
+    status: Optional[str] = None
+
+class SettingsIn(BaseModel):
+    primary: Optional[str] = None
+    primaryDark: Optional[str] = None
+    accent: Optional[str] = None
+    logo: Optional[str] = None
+    favicon: Optional[str] = None
+    appName: Optional[str] = None
+    appTagline: Optional[str] = None
+    headerTitle: Optional[str] = None
+    welcomeText: Optional[str] = None
+
+class PengumumanIn(BaseModel):
+    title: str
+    category: str = 'Info'
+    body: str
+    pinned: bool = False
+    image: str = ''
+
+class IuranIn(BaseModel):
+    warga: str
+    blok: str
+    bulan: str
+    jumlah: int
+    status: str = 'belum'
+    tanggal: str = '-'
+    metode: str = '-'
+
+class IuranPatch(BaseModel):
+    status: Optional[str] = None
+    tanggal: Optional[str] = None
+    metode: Optional[str] = None
+
+class LaporanIn(BaseModel):
+    title: str
+    category: str
+    deskripsi: str
+
+class LaporanPatch(BaseModel):
+    status: str
+
+class KasTxIn(BaseModel):
+    tanggal: str
+    keterangan: str
+    jenis: Literal['masuk', 'keluar']
+    jumlah: int
+
+class KegiatanIn(BaseModel):
+    nama: str
+    tanggal: str
+    jam: str
+    lokasi: str
+    pj: str
+    image: str = ''
+
+class GaleriIn(BaseModel):
+    title: str
+    url: str
+    date: str
+
+class SuratIn(BaseModel):
+    jenis: str
+    keperluan: str
+
+class SuratPatch(BaseModel):
+    status: str
+
+class UmkmIn(BaseModel):
+    nama: str
+    pemilik: str
+    kategori: str
+    blok: str
+    kontak: str
+    deskripsi: str
+    image: str = ''
+
+class KontakIn(BaseModel):
+    nama: str
+    nomor: str
+    kategori: str
+    icon: str = 'Phone'
+
+# ---------- helpers ----------
+def _clean(doc: dict) -> dict:
+    if doc is None:
+        return doc
+    doc.pop('_id', None)
+    doc.pop('password', None)
+    return doc
+
+def _make_token(user: dict) -> str:
+    payload = {
+        'sub': user['id'],
+        'role': user['role'],
+        'exp': datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRE_HOURS),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+
+async def get_current_user(cred: HTTPAuthorizationCredentials = Depends(security)):
+    if not cred:
+        raise HTTPException(401, 'Not authenticated')
+    try:
+        payload = jwt.decode(cred.credentials, JWT_SECRET, algorithms=[JWT_ALGO])
+    except jwt.PyJWTError:
+        raise HTTPException(401, 'Invalid token')
+    user = await db.users.find_one({'id': payload['sub']})
+    if not user:
+        raise HTTPException(401, 'User not found')
+    return _clean(dict(user))
+
+def require_roles(*roles):
+    async def _dep(user=Depends(get_current_user)):
+        if user['role'] not in roles:
+            raise HTTPException(403, 'Forbidden')
+        return user
+    return _dep
+
+# ---------- Startup Seed ----------
+@app.on_event('startup')
+async def seed():
+    if await db.users.count_documents({}) == 0:
+        for u in SEED_USERS:
+            u2 = dict(u)
+            u2['password'] = pwd_ctx.hash(u2['password'])
+            await db.users.insert_one(u2)
+        logger.info(f'Seeded {len(SEED_USERS)} users')
+    if await db.settings.count_documents({'id': 'app'}) == 0:
+        await db.settings.insert_one({'id': 'app', **SEED_SETTINGS})
+    if await db.pengumuman.count_documents({}) == 0:
+        await db.pengumuman.insert_many([dict(x) for x in SEED_PENGUMUMAN])
+    if await db.iuran.count_documents({}) == 0:
+        await db.iuran.insert_many([dict(x) for x in SEED_IURAN])
+    if await db.kas_tx.count_documents({}) == 0:
+        await db.kas_tx.insert_many([dict(x) for x in SEED_KAS])
+    if await db.laporan.count_documents({}) == 0:
+        await db.laporan.insert_many([dict(x) for x in SEED_LAPORAN])
+    if await db.kegiatan.count_documents({}) == 0:
+        await db.kegiatan.insert_many([dict(x) for x in SEED_KEGIATAN])
+    if await db.galeri.count_documents({}) == 0:
+        await db.galeri.insert_many([dict(x) for x in SEED_GALERI])
+    if await db.kontak.count_documents({}) == 0:
+        await db.kontak.insert_many([dict(x) for x in SEED_KONTAK])
+    if await db.surat.count_documents({}) == 0:
+        await db.surat.insert_many([dict(x) for x in SEED_SURAT])
+    if await db.umkm.count_documents({}) == 0:
+        await db.umkm.insert_many([dict(x) for x in SEED_UMKM])
+    logger.info('Seed check complete')
+
+# ---------- AUTH ----------
+@api.get('/')
 async def root():
-    return {"message": "Hello World"}
+    return {'message': 'WARGA RT DMR API', 'status': 'ok'}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+@api.post('/auth/login')
+async def login(data: LoginIn):
+    u = await db.users.find_one({'email': data.email})
+    if not u or not pwd_ctx.verify(data.password, u['password']):
+        raise HTTPException(401, 'Email atau password salah')
+    if u.get('status') != 'active':
+        raise HTTPException(403, 'Akun belum aktif')
+    token = _make_token(u)
+    return {'token': token, 'user': _clean(dict(u))}
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+@api.get('/auth/me')
+async def me(user=Depends(get_current_user)):
+    return user
 
-# Include the router in the main app
-app.include_router(api_router)
+# ---------- USERS ----------
+@api.get('/users')
+async def list_users(user=Depends(get_current_user)):
+    rows = await db.users.find().to_list(1000)
+    return [_clean(dict(r)) for r in rows]
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+@api.post('/users')
+async def create_user(data: UserIn, user=Depends(require_roles('super_admin'))):
+    if await db.users.find_one({'email': data.email}):
+        raise HTTPException(400, 'Email sudah terdaftar')
+    doc = data.model_dump()
+    doc['password'] = pwd_ctx.hash(doc['password'])
+    doc['id'] = str(uuid.uuid4())
+    doc['joinedAt'] = datetime.utcnow().strftime('%Y-%m-%d')
+    await db.users.insert_one(doc)
+    return _clean(dict(doc))
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
+@api.put('/users/{uid}')
+async def update_user(uid: str, data: UserPatch, user=Depends(require_roles('super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    if 'password' in patch and patch['password']:
+        patch['password'] = pwd_ctx.hash(patch['password'])
+    else:
+        patch.pop('password', None)
+    if not patch:
+        raise HTTPException(400, 'No changes')
+    res = await db.users.update_one({'id': uid}, {'$set': patch})
+    if res.matched_count == 0:
+        raise HTTPException(404, 'User not found')
+    u = await db.users.find_one({'id': uid})
+    return _clean(dict(u))
 
-@app.on_event("shutdown")
-async def shutdown_db_client():
+@api.delete('/users/{uid}')
+async def delete_user(uid: str, user=Depends(require_roles('super_admin'))):
+    if uid == user['id']:
+        raise HTTPException(400, 'Tidak bisa menghapus akun sendiri')
+    res = await db.users.delete_one({'id': uid})
+    if res.deleted_count == 0:
+        raise HTTPException(404, 'User not found')
+    return {'ok': True}
+
+# ---------- SETTINGS ----------
+@api.get('/settings')
+async def get_settings():
+    s = await db.settings.find_one({'id': 'app'})
+    return _clean(dict(s)) if s else {}
+
+@api.put('/settings')
+async def update_settings(data: SettingsIn, user=Depends(require_roles('super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    await db.settings.update_one({'id': 'app'}, {'$set': patch}, upsert=True)
+    s = await db.settings.find_one({'id': 'app'})
+    return _clean(dict(s))
+
+# ---------- Generic CRUD builder ----------
+def _crud(name: str, collection, model_in, roles_write=('admin', 'super_admin'), extra_fields=None):
+    @api.get(f'/{name}')
+    async def _list():
+        rows = await collection.find().sort('date', -1).to_list(1000) if 'date' in (extra_fields or {}) else await collection.find().to_list(1000)
+        return [_clean(dict(r)) for r in rows]
+    _list.__name__ = f'list_{name}'
+    return _list
+
+# ---------- PENGUMUMAN ----------
+@api.get('/pengumuman')
+async def list_pengumuman():
+    rows = await db.pengumuman.find().sort('date', -1).to_list(1000)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/pengumuman')
+async def create_pengumuman(data: PengumumanIn, user=Depends(require_roles('admin', 'super_admin'))):
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4()), 'author': user['name'], 'date': datetime.utcnow().strftime('%Y-%m-%d')}
+    await db.pengumuman.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.delete('/pengumuman/{pid}')
+async def delete_pengumuman(pid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    await db.pengumuman.delete_one({'id': pid})
+    return {'ok': True}
+
+# ---------- IURAN ----------
+@api.get('/iuran')
+async def list_iuran(user=Depends(get_current_user)):
+    rows = await db.iuran.find().to_list(1000)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/iuran')
+async def create_iuran(data: IuranIn, user=Depends(require_roles('admin', 'super_admin'))):
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4())}
+    await db.iuran.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.put('/iuran/{iid}')
+async def update_iuran(iid: str, data: IuranPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    await db.iuran.update_one({'id': iid}, {'$set': patch})
+    r = await db.iuran.find_one({'id': iid})
+    return _clean(dict(r))
+
+# ---------- KAS ----------
+@api.get('/kas')
+async def get_kas(user=Depends(get_current_user)):
+    tx = await db.kas_tx.find().sort('tanggal', -1).to_list(1000)
+    tx = [_clean(dict(t)) for t in tx]
+    saldoAwal = 12500000
+    pemasukan = sum(t['jumlah'] for t in tx if t['jenis'] == 'masuk')
+    pengeluaran = sum(t['jumlah'] for t in tx if t['jenis'] == 'keluar')
+    return {'saldoAwal': saldoAwal, 'pemasukan': pemasukan, 'pengeluaran': pengeluaran, 'saldoAkhir': saldoAwal + pemasukan - pengeluaran, 'transaksi': tx}
+
+@api.post('/kas/transaksi')
+async def create_kas_tx(data: KasTxIn, user=Depends(require_roles('admin', 'super_admin'))):
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4())}
+    await db.kas_tx.insert_one(doc)
+    return _clean(dict(doc))
+
+# ---------- LAPORAN ----------
+@api.get('/laporan')
+async def list_laporan(user=Depends(get_current_user)):
+    rows = await db.laporan.find().sort('tanggal', -1).to_list(1000)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/laporan')
+async def create_laporan(data: LaporanIn, user=Depends(get_current_user)):
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4()), 'pelapor': user['name'], 'blok': user.get('blok', '-'), 'status': 'baru', 'tanggal': datetime.utcnow().strftime('%Y-%m-%d')}
+    await db.laporan.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.put('/laporan/{lid}')
+async def update_laporan(lid: str, data: LaporanPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    await db.laporan.update_one({'id': lid}, {'$set': {'status': data.status}})
+    r = await db.laporan.find_one({'id': lid})
+    return _clean(dict(r))
+
+# ---------- KEGIATAN ----------
+@api.get('/kegiatan')
+async def list_kegiatan():
+    rows = await db.kegiatan.find().to_list(1000)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/kegiatan')
+async def create_kegiatan(data: KegiatanIn, user=Depends(require_roles('admin', 'super_admin'))):
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4())}
+    await db.kegiatan.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.delete('/kegiatan/{kid}')
+async def delete_kegiatan(kid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    await db.kegiatan.delete_one({'id': kid})
+    return {'ok': True}
+
+# ---------- GALERI ----------
+@api.get('/galeri')
+async def list_galeri():
+    rows = await db.galeri.find().sort('date', -1).to_list(1000)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/galeri')
+async def create_galeri(data: GaleriIn, user=Depends(require_roles('admin', 'super_admin'))):
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4())}
+    await db.galeri.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.delete('/galeri/{gid}')
+async def delete_galeri(gid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    await db.galeri.delete_one({'id': gid})
+    return {'ok': True}
+
+# ---------- SURAT ----------
+@api.get('/surat')
+async def list_surat(user=Depends(get_current_user)):
+    rows = await db.surat.find().sort('tanggal', -1).to_list(1000)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/surat')
+async def create_surat(data: SuratIn, user=Depends(get_current_user)):
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4()), 'pemohon': user['name'], 'status': 'proses', 'tanggal': datetime.utcnow().strftime('%Y-%m-%d')}
+    await db.surat.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.put('/surat/{sid}')
+async def update_surat(sid: str, data: SuratPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    await db.surat.update_one({'id': sid}, {'$set': {'status': data.status}})
+    r = await db.surat.find_one({'id': sid})
+    return _clean(dict(r))
+
+# ---------- UMKM ----------
+@api.get('/umkm')
+async def list_umkm():
+    rows = await db.umkm.find().to_list(1000)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/umkm')
+async def create_umkm(data: UmkmIn, user=Depends(get_current_user)):
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4())}
+    await db.umkm.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.delete('/umkm/{uid}')
+async def delete_umkm(uid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    await db.umkm.delete_one({'id': uid})
+    return {'ok': True}
+
+# ---------- KONTAK ----------
+@api.get('/kontak')
+async def list_kontak():
+    rows = await db.kontak.find().to_list(1000)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/kontak')
+async def create_kontak(data: KontakIn, user=Depends(require_roles('admin', 'super_admin'))):
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4())}
+    await db.kontak.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.delete('/kontak/{kid}')
+async def delete_kontak(kid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    await db.kontak.delete_one({'id': kid})
+    return {'ok': True}
+
+app.include_router(api)
+app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=['*'], allow_methods=['*'], allow_headers=['*'])
+
+@app.on_event('shutdown')
+async def shutdown():
     client.close()

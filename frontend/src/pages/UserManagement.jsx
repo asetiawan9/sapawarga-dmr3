@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { PageHeader } from "./Pengumuman";
 import { UserCog, Plus, Trash2, Edit3, Search } from "lucide-react";
 import { useApp } from "../context/AppContext";
@@ -14,26 +14,34 @@ import { toast } from "sonner";
 const emptyForm = { name: "", email: "", password: "", role: "warga", phone: "", blok: "", status: "active" };
 
 const UserManagement = () => {
-  const { users, addUser, updateUser, deleteUser } = useApp();
+  const { users, refreshUsers, addUser, updateUser, deleteUser } = useApp();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(emptyForm);
 
-  const filtered = users.filter((u) => (u.name + u.email + u.blok).toLowerCase().includes(q.toLowerCase()));
+  useEffect(() => { refreshUsers(); }, []);
 
+  const filtered = users.filter((u) => (u.name + u.email + (u.blok || "")).toLowerCase().includes(q.toLowerCase()));
   const openNew = () => { setEditing(null); setForm(emptyForm); setOpen(true); };
-  const openEdit = (u) => { setEditing(u); setForm({ name: u.name, email: u.email, password: u.password, role: u.role, phone: u.phone, blok: u.blok, status: u.status }); setOpen(true); };
+  const openEdit = (u) => { setEditing(u); setForm({ name: u.name, email: u.email, password: "", role: u.role, phone: u.phone || "", blok: u.blok || "", status: u.status }); setOpen(true); };
 
-  const submit = () => {
-    if (!form.name || !form.email || !form.password) { toast.error("Nama, email, password wajib"); return; }
-    if (editing) { updateUser(editing.id, form); toast.success("Pengguna diperbarui"); }
-    else { addUser(form); toast.success("Pengguna ditambahkan"); }
-    setOpen(false);
+  const submit = async () => {
+    if (!form.name || !form.email || (!editing && !form.password)) { toast.error("Nama, email, password wajib"); return; }
+    try {
+      if (editing) {
+        const patch = { ...form };
+        if (!patch.password) delete patch.password;
+        await updateUser(editing.id, patch);
+        toast.success("Pengguna diperbarui");
+      } else {
+        await addUser(form);
+        toast.success("Pengguna ditambahkan");
+      }
+      setOpen(false);
+    } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
   };
-
-  const remove = (id) => { deleteUser(id); toast.success("Pengguna dihapus"); };
-
+  const remove = async (id) => { try { await deleteUser(id); toast.success("Pengguna dihapus"); } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); } };
   const badgeClass = (r) => r === "super_admin" ? "bg-purple-100 text-purple-800" : r === "admin" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800";
 
   return (
@@ -45,7 +53,7 @@ const UserManagement = () => {
               <div><Label>Nama Lengkap</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
               <div className="grid grid-cols-2 gap-3">
                 <div><Label>Email</Label><Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
-                <div><Label>Password</Label><Input value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></div>
+                <div><Label>{editing ? "Password (kosongkan jika tidak diubah)" : "Password"}</Label><Input value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div><Label>Role</Label><Select value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="warga">Warga</SelectItem><SelectItem value="admin">Admin RT</SelectItem><SelectItem value="super_admin">Super Admin</SelectItem></SelectContent></Select></div>

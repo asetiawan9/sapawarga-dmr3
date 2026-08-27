@@ -1,0 +1,58 @@
+import axios from "axios";
+
+const BASE = process.env.REACT_APP_BACKEND_URL;
+export const API = axios.create({ baseURL: `${BASE}/api` });
+
+API.interceptors.request.use((cfg) => {
+  const token = localStorage.getItem("dmr_token");
+  if (token) cfg.headers.Authorization = `Bearer ${token}`;
+  return cfg;
+});
+
+API.interceptors.response.use((r) => r, (err) => {
+  if (err.response?.status === 401 && !err.config?.url?.includes("/auth/login")) {
+    localStorage.removeItem("dmr_token");
+    localStorage.removeItem("dmr_user");
+    if (window.location.pathname !== "/login") window.location.href = "/login";
+  }
+  return Promise.reject(err);
+});
+
+export const authAPI = {
+  login: (email, password) => API.post("/auth/login", { email, password }).then((r) => r.data),
+  me: () => API.get("/auth/me").then((r) => r.data),
+};
+export const settingsAPI = {
+  get: () => API.get("/settings").then((r) => r.data),
+  update: (data) => API.put("/settings", data).then((r) => r.data),
+};
+export const usersAPI = {
+  list: () => API.get("/users").then((r) => r.data),
+  create: (data) => API.post("/users", data).then((r) => r.data),
+  update: (id, data) => API.put(`/users/${id}`, data).then((r) => r.data),
+  remove: (id) => API.delete(`/users/${id}`).then((r) => r.data),
+};
+export const pengumumanAPI = {
+  list: () => API.get("/pengumuman").then((r) => r.data),
+  create: (data) => API.post("/pengumuman", data).then((r) => r.data),
+  remove: (id) => API.delete(`/pengumuman/${id}`).then((r) => r.data),
+};
+export const iuranAPI = {
+  list: () => API.get("/iuran").then((r) => r.data),
+  create: (data) => API.post("/iuran", data).then((r) => r.data),
+  update: (id, data) => API.put(`/iuran/${id}`, data).then((r) => r.data),
+};
+export const kasAPI = {
+  get: () => API.get("/kas").then((r) => r.data),
+  addTx: (data) => API.post("/kas/transaksi", data).then((r) => r.data),
+};
+export const laporanAPI = {
+  list: () => API.get("/laporan").then((r) => r.data),
+  create: (data) => API.post("/laporan", data).then((r) => r.data),
+  update: (id, data) => API.put(`/laporan/${id}`, data).then((r) => r.data),
+};
+export const kegiatanAPI = { list: () => API.get("/kegiatan").then((r) => r.data), create: (d) => API.post("/kegiatan", d).then((r) => r.data), remove: (id) => API.delete(`/kegiatan/${id}`).then((r) => r.data) };
+export const galeriAPI = { list: () => API.get("/galeri").then((r) => r.data), create: (d) => API.post("/galeri", d).then((r) => r.data), remove: (id) => API.delete(`/galeri/${id}`).then((r) => r.data) };
+export const suratAPI = { list: () => API.get("/surat").then((r) => r.data), create: (d) => API.post("/surat", d).then((r) => r.data), update: (id, d) => API.put(`/surat/${id}`, d).then((r) => r.data) };
+export const umkmAPI = { list: () => API.get("/umkm").then((r) => r.data), create: (d) => API.post("/umkm", d).then((r) => r.data), remove: (id) => API.delete(`/umkm/${id}`).then((r) => r.data) };
+export const kontakAPI = { list: () => API.get("/kontak").then((r) => r.data), create: (d) => API.post("/kontak", d).then((r) => r.data), remove: (id) => API.delete(`/kontak/${id}`).then((r) => r.data) };

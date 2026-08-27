@@ -17,19 +17,17 @@ const LoginPage = () => {
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
-    setTimeout(() => {
-      const res = login(email.trim(), password);
-      setLoading(false);
-      if (res.ok) {
-        toast.success(`Selamat datang, ${res.user.name}!`);
-        nav("/");
-      } else {
-        toast.error(res.error);
-      }
-    }, 500);
+    const res = await login(email.trim(), password);
+    setLoading(false);
+    if (res.ok) {
+      toast.success(`Selamat datang, ${res.user.name}!`);
+      nav("/");
+    } else {
+      toast.error(res.error);
+    }
   };
 
   const quickFill = (mail, pass) => { setEmail(mail); setPassword(pass); };

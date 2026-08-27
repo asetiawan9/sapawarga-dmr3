@@ -1,7 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { PageHeader } from "./Pengumuman";
 import { AlertTriangle, Plus } from "lucide-react";
-import { MOCK_LAPORAN } from "../mock/mock";
 import { Card, CardContent } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -12,24 +11,24 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "../components/ui/dialog";
 import { useApp } from "../context/AppContext";
 import { toast } from "sonner";
+import { laporanAPI } from "../lib/api";
 
 const statusColor = { baru: "bg-blue-100 text-blue-700", proses: "bg-amber-100 text-amber-700", selesai: "bg-emerald-100 text-emerald-700" };
 
 const LaporanKejadian = () => {
   const { user } = useApp();
-  const [items, setItems] = useState(MOCK_LAPORAN);
+  const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ title: "", category: "Infrastruktur", deskripsi: "" });
 
-  const submit = () => {
-    if (!form.title || !form.deskripsi) { toast.error("Judul dan deskripsi wajib"); return; }
-    setItems([{ id: `l${Date.now()}`, ...form, pelapor: user.name, blok: user.blok, status: "baru", tanggal: new Date().toISOString().slice(0, 10) }, ...items]);
-    setForm({ title: "", category: "Infrastruktur", deskripsi: "" });
-    setOpen(false);
-    toast.success("Laporan Anda telah dikirim");
-  };
+  const load = () => laporanAPI.list().then(setItems).catch(() => {});
+  useEffect(() => { load(); }, []);
 
-  const updateStatus = (id, status) => { setItems(items.map((i) => i.id === id ? { ...i, status } : i)); toast.success("Status diperbarui"); };
+  const submit = async () => {
+    if (!form.title || !form.deskripsi) { toast.error("Judul dan deskripsi wajib"); return; }
+    try { await laporanAPI.create(form); setForm({ title: "", category: "Infrastruktur", deskripsi: "" }); setOpen(false); toast.success("Laporan Anda dikirim"); load(); } catch { toast.error("Gagal"); }
+  };
+  const updateStatus = async (id, status) => { try { await laporanAPI.update(id, { status }); toast.success("Status diperbarui"); load(); } catch { toast.error("Gagal"); } };
 
   return (
     <div>

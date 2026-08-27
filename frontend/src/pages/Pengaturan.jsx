@@ -36,21 +36,22 @@ const Pengaturan = () => {
     reader.readAsDataURL(file);
   };
 
-  const save = () => { updateTheme(local); toast.success("Pengaturan berhasil disimpan"); };
+  const save = async () => {
+    try { await updateTheme(local); toast.success("Pengaturan berhasil disimpan"); }
+    catch { toast.error("Gagal menyimpan"); }
+  };
   const applyPreset = (p) => setLocal((l) => ({ ...l, primary: p.primary, primaryDark: p.primaryDark, accent: p.accent }));
 
   return (
     <div>
       <PageHeader title="Pengaturan Aplikasi" subtitle="Kustomisasi tampilan aplikasi (khusus Super Admin)" icon={Settings}
-        action={<div className="flex gap-2"><Button variant="outline" onClick={() => { resetTheme(); setLocal(theme); toast.success("Direset ke default"); }}><RotateCcw className="h-4 w-4 mr-1" />Reset</Button><Button className="brand-btn" onClick={save}><Save className="h-4 w-4 mr-1" />Simpan</Button></div>} />
-
+        action={<div className="flex gap-2"><Button variant="outline" onClick={async () => { await resetTheme(); setLocal(theme); toast.success("Direset ke default"); }}><RotateCcw className="h-4 w-4 mr-1" />Reset</Button><Button className="brand-btn" onClick={save}><Save className="h-4 w-4 mr-1" />Simpan</Button></div>} />
       <Tabs defaultValue="branding">
         <TabsList className="mb-4">
           <TabsTrigger value="branding"><ImageIcon className="h-4 w-4 mr-1" />Logo & Icon</TabsTrigger>
           <TabsTrigger value="header"><Type className="h-4 w-4 mr-1" />Header & Teks</TabsTrigger>
           <TabsTrigger value="theme"><Palette className="h-4 w-4 mr-1" />Tema Warna</TabsTrigger>
         </TabsList>
-
         <TabsContent value="branding">
           <div className="grid md:grid-cols-2 gap-5">
             <Card><CardContent className="p-6">
@@ -63,7 +64,6 @@ const Pengaturan = () => {
             </CardContent></Card>
           </div>
         </TabsContent>
-
         <TabsContent value="header">
           <Card><CardContent className="p-6 space-y-4">
             <div><Label>Nama Aplikasi</Label><Input value={local.appName} onChange={(e) => setLocal({ ...local, appName: e.target.value })} /></div>
@@ -77,7 +77,6 @@ const Pengaturan = () => {
             </div>
           </CardContent></Card>
         </TabsContent>
-
         <TabsContent value="theme">
           <Card><CardContent className="p-6">
             <h3 className="font-bold mb-3">Preset Tema</h3>
