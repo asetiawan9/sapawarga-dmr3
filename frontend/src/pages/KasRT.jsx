@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { PageHeader } from "./Pengumuman";
-import { PiggyBank, ArrowUpRight, ArrowDownRight, Plus, Edit3, Trash2, Search, FileDown } from "lucide-react";
+import { PiggyBank, ArrowUpRight, ArrowDownRight, Plus, Edit3, Trash2, Search, FileDown, FileSpreadsheet, FileText } from "lucide-react";
 import { Card, CardContent } from "../components/ui/card";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { kasAPI, kasChartAPI } from "../lib/api";
 import { useApp } from "../context/AppContext";
 import { getWIBParts } from "../components/WIBClock";
+import { exportToExcel, exportToPDF } from "../lib/exportUtils";
 
 const formatIDR = (n) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n);
 const BULAN_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
@@ -53,7 +54,7 @@ const MONTH_OPTIONS = (() => {
 const emptyForm = { tanggal: "", keterangan: "", jenis: "masuk", jumlah: "", kategori: "Iuran K3" };
 
 const KasRT = () => {
-  const { user } = useApp();
+  const { user, theme } = useApp();
   const canEdit = user.role === "admin" || user.role === "super_admin";
   const [kas, setKas] = useState({ saldoAwal: 0, pemasukan: 0, pengeluaran: 0, saldoAkhir: 0, transaksi: [] });
   const [chartData, setChartData] = useState([]);
@@ -65,11 +66,11 @@ const KasRT = () => {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(emptyForm);
 
-  const load = () => {
+  const load = useCallback(() => {
     const b = bulan === "all" ? undefined : bulan;
     kasAPI.get(b).then(setKas).catch(() => {});
     kasChartAPI.get(b).then(setChartData).catch(() => {});
-  };
+  }, [bulan]);
   useEffect(() => {
     load();
     // Realtime auto-refresh every 25 seconds and on window focus
@@ -77,7 +78,7 @@ const KasRT = () => {
     const onFocus = () => load();
     window.addEventListener("focus", onFocus);
     return () => { clearInterval(iv); window.removeEventListener("focus", onFocus); };
-  }, [bulan]);
+  }, [load]);
 
   const filtered = useMemo(() => {
     return (kas.transaksi || []).filter((t) => {
@@ -119,6 +120,18 @@ const KasRT = () => {
     catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
   };
 
+  const bulanLabel = () => (bulan === "all" ? "Semua Bulan" : (MONTH_OPTIONS.find((m) => m.value === bulan)?.label || bulan));
+
+  const buildExportRows = () => withRunning.map((t, i) => [
+    i + 1,
+    t.tanggal,
+    t.kategori || "Lainnya",
+    t.keterangan,
+    t.jenis === "keluar" ? t.jumlah : 0,
+    t.jenis === "masuk" ? t.jumlah : 0,
+    t.saldoRunning,
+  ]);
+
   const exportCSV = () => {
     const header = ["No", "Tanggal", "Kategori", "Uraian", "Debet (Keluar)", "Kredit (Masuk)"];
     const rows = filtered.map((t, i) => [i + 1, t.tanggal, t.kategori, `"${t.keterangan.replace(/"/g, '""')}"`, t.jenis === "keluar" ? t.jumlah : "", t.jenis === "masuk" ? t.jumlah : ""]);
@@ -129,6 +142,53 @@ const KasRT = () => {
     a.href = url; a.download = `kas-rt-${bulan}.csv`; a.click();
     URL.revokeObjectURL(url);
     toast.success("CSV diunduh");
+  };
+
+  const exportExcel = () => {
+    const rows = buildExportRows();
+    const totalMasuk = withRunning.filter((t) => t.jenis === "masuk").reduce((s, t) => s + t.jumlah, 0);
+    const totalKeluar = withRunning.filter((t) => t.jenis === "keluar").reduce((s, t) => s + t.jumlah, 0);
+    const saldoAkhir = withRunning.length ? withRunning[withRunning.length - 1].saldoRunning : kas.saldoAwal;
+    exportToExcel({
+      filename: `kas-rt-${bulan}.xlsx`,
+      sheetName: `Kas RT ${bulanLabel()}`.slice(0, 31),
+      headers: ["No", "Tanggal", "Kategori", "Uraian", "Debet (Rp)", "Kredit (Rp)", "Saldo (Rp)"],
+      rows,
+      summaryRows: [
+        ["", "", "", "SALDO AWAL", "", "", kas.saldoAwal],
+        ["", "", "", "TOTAL DEBET (KELUAR)", totalKeluar, "", ""],
+        ["", "", "", "TOTAL KREDIT (MASUK)", "", totalMasuk, ""],
+        ["", "", "", "SALDO AKHIR", "", "", saldoAkhir],
+      ],
+    });
+    toast.success("Excel diunduh");
+  };
+
+  const exportPDF = () => {
+    const rows = buildExportRows();
+    const totalMasuk = withRunning.filter((t) => t.jenis === "masuk").reduce((s, t) => s + t.jumlah, 0);
+    const totalKeluar = withRunning.filter((t) => t.jenis === "keluar").reduce((s, t) => s + t.jumlah, 0);
+    const saldoAkhir = withRunning.length ? withRunning[withRunning.length - 1].saldoRunning : kas.saldoAwal;
+    exportToPDF({
+      filename: `kas-rt-${bulan}.pdf`,
+      title: `LAPORAN KAS RT — ${bulanLabel()}`,
+      subtitle: theme?.appTagline || "Rincian Pemasukan & Pengeluaran per Transaksi",
+      orgName: (theme?.appName || "WARGA RT DM RESIDENCE").toUpperCase(),
+      headers: ["No", "Tanggal", "Kategori", "Uraian", "Debet (Rp)", "Kredit (Rp)", "Saldo (Rp)"],
+      rows,
+      summary: [
+        ["Saldo Awal", formatIDR(kas.saldoAwal)],
+        ["Total Debet", formatIDR(totalKeluar)],
+        ["Total Kredit", formatIDR(totalMasuk)],
+        ["Saldo Akhir", formatIDR(saldoAkhir)],
+        ["Jumlah Transaksi", `${rows.length}`],
+        ["Periode", bulanLabel()],
+      ],
+      orientation: "landscape",
+      footer: theme?.footerText || "",
+      numericCols: [4, 5, 6],
+    });
+    toast.success("PDF diunduh");
   };
 
   // Running balance calculation for the filtered list
@@ -143,9 +203,11 @@ const KasRT = () => {
   return (
     <div>
       <PageHeader title="Kas RT" subtitle="Laporan keuangan warga RT DM Residence (rinci per transaksi)" icon={PiggyBank}
-        action={<div className="flex gap-2">
-          <Button variant="outline" onClick={exportCSV}><FileDown className="h-4 w-4 mr-1" />Export CSV</Button>
-          {canEdit && <Button className="brand-btn" onClick={openNew}><Plus className="h-4 w-4 mr-1" />Tambah Transaksi</Button>}
+        action={<div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={exportPDF} data-testid="kas-export-pdf-btn"><FileText className="h-4 w-4 mr-1" />PDF</Button>
+          <Button variant="outline" onClick={exportExcel} data-testid="kas-export-excel-btn"><FileSpreadsheet className="h-4 w-4 mr-1" />Excel</Button>
+          <Button variant="outline" onClick={exportCSV} data-testid="kas-export-csv-btn"><FileDown className="h-4 w-4 mr-1" />CSV</Button>
+          {canEdit && <Button className="brand-btn" onClick={openNew} data-testid="kas-add-tx-btn"><Plus className="h-4 w-4 mr-1" />Tambah Transaksi</Button>}
         </div>}
       />
 

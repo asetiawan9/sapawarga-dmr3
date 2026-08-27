@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "./Pengumuman";
-import { Wallet, CheckCircle2, XCircle, Search, Edit3, RefreshCw, Trash2 } from "lucide-react";
+import { Wallet, CheckCircle2, XCircle, Search, Edit3, RefreshCw, Trash2, FileSpreadsheet, FileText } from "lucide-react";
 import { Card, CardContent } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { useApp } from "../context/AppContext";
 import { iuranAPI, kasAPI } from "../lib/api";
 import { getWIBParts } from "../components/WIBClock";
+import { exportToExcel, exportToPDF } from "../lib/exportUtils";
 
 const formatIDR = (n) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n);
 const BULAN_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
@@ -27,7 +28,7 @@ const currentWIBMonth = () => {
 };
 
 const Iuran = () => {
-  const { user } = useApp();
+  const { user, theme } = useApp();
   const canEdit = user.role !== "warga";
   const [items, setItems] = useState([]);
   const [saldoKas, setSaldoKas] = useState(0);
@@ -106,15 +107,74 @@ const Iuran = () => {
     } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
   };
 
+  const periodeLabel = () => (bulan === "all" ? "Semua Periode" : bulan);
+  const statusLabel = () => (statusFilter === "all" ? "Semua Status" : statusFilter === "lunas" ? "Lunas" : "Belum");
+
+  const buildRows = () => filtered.map((i, idx) => [
+    idx + 1,
+    i.blok,
+    i.bulan,
+    i.jumlah || 0,
+    i.status === "lunas" ? "LUNAS" : "BELUM",
+    i.metode || "-",
+    i.tanggal && i.tanggal !== "-" ? i.tanggal : "-",
+  ]);
+
+  const exportExcel = () => {
+    const rows = buildRows();
+    exportToExcel({
+      filename: `iuran-warga-${bulan === "all" ? "semua" : bulan.replace(/\s+/g, "-").toLowerCase()}.xlsx`,
+      sheetName: `Iuran ${periodeLabel()}`.slice(0, 31),
+      headers: ["No", "Blok", "Bulan", "Nominal (Rp)", "Status", "Metode", "Tanggal Bayar"],
+      rows,
+      summaryRows: [
+        ["", "", "TOTAL LUNAS", totalLunas, "", "", ""],
+        ["", "", "TOTAL BELUM", totalBelum, "", "", ""],
+        ["", "", "JUMLAH DATA", filtered.length, "", "", ""],
+        ["", "", "PERIODE", periodeLabel(), "", "", ""],
+        ["", "", "FILTER STATUS", statusLabel(), "", "", ""],
+      ],
+    });
+    toast.success("Excel diunduh");
+  };
+
+  const exportPDF = () => {
+    const rows = buildRows();
+    const lunasCount = filtered.filter((i) => i.status === "lunas").length;
+    const belumCount = filtered.filter((i) => i.status === "belum").length;
+    exportToPDF({
+      filename: `iuran-warga-${bulan === "all" ? "semua" : bulan.replace(/\s+/g, "-").toLowerCase()}.pdf`,
+      title: `LAPORAN IURAN WARGA (K3/IPL) — ${periodeLabel()}`,
+      subtitle: theme?.appTagline || "Rekap Pembayaran Iuran Bulanan per Blok",
+      orgName: (theme?.appName || "WARGA RT DM RESIDENCE").toUpperCase(),
+      headers: ["No", "Blok", "Bulan", "Nominal (Rp)", "Status", "Metode", "Tanggal Bayar"],
+      rows,
+      summary: [
+        ["Periode", periodeLabel()],
+        ["Filter Status", statusLabel()],
+        ["Total Lunas (Rp)", formatIDR(totalLunas)],
+        ["Total Belum (Rp)", formatIDR(totalBelum)],
+        ["Blok Lunas", `${lunasCount}`],
+        ["Blok Belum", `${belumCount}`],
+      ],
+      orientation: "portrait",
+      footer: theme?.footerText || "",
+      numericCols: [3],
+    });
+    toast.success("PDF diunduh");
+  };
+
   return (
     <div>
       <PageHeader title="Iuran Warga" subtitle="Kelola pembayaran iuran K3/IPL bulanan per blok (auto-sync dari Kas RT)" icon={Wallet}
-        action={<div className="flex gap-2">
+        action={<div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={exportPDF} data-testid="iuran-export-pdf-btn"><FileText className="h-4 w-4 mr-1" />PDF</Button>
+          <Button variant="outline" onClick={exportExcel} data-testid="iuran-export-excel-btn"><FileSpreadsheet className="h-4 w-4 mr-1" />Excel</Button>
           {(user.role === "admin" || user.role === "super_admin") && <Button variant="outline" onClick={async () => {
             try { const r = await iuranAPI.syncFromKas(); toast.success(`Sinkronisasi ${r.processed} transaksi kas`); load(); loadKas(); }
             catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
-          }}><RefreshCw className="h-4 w-4 mr-1" />Sync dari Kas</Button>}
-          {user.role === "super_admin" && <Button variant="outline" onClick={regenerate}><RefreshCw className="h-4 w-4 mr-1" />Generate Ulang</Button>}
+          }} data-testid="iuran-sync-kas-btn"><RefreshCw className="h-4 w-4 mr-1" />Sync dari Kas</Button>}
+          {user.role === "super_admin" && <Button variant="outline" onClick={regenerate} data-testid="iuran-regenerate-btn"><RefreshCw className="h-4 w-4 mr-1" />Generate Ulang</Button>}
         </div>} />
 
       <div className="grid md:grid-cols-3 gap-4 mb-5">
