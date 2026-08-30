@@ -1,4 +1,5 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Response, Cookie
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Response, Cookie, UploadFile, File, Query
+from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -12,6 +13,8 @@ import os, uuid, jwt, logging
 
 from seed_data import SEED_USERS, SEED_SETTINGS, SEED_PENGUMUMAN, SEED_KAS, SEED_LAPORAN, SEED_KEGIATAN, SEED_GALERI, SEED_KONTAK, SEED_SURAT, SEED_UMKM, BLOK_MASTER, build_iuran_records, SATPAM_GROUPS, build_jadwal_satpam, SEED_SATPAM_PERSONEL
 from fonnte import fonnte_send, normalize_id_phone, build_reminder_message, render_reminder_template, build_reminder_context, DEFAULT_REMINDER_TEMPLATE, now_utc
+from storage import init_storage, put_object, get_object, guess_content_type, APP_NAME as STORAGE_APP_NAME
+import io
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -439,6 +442,75 @@ async def logout(response: Response):
 @api.get('/auth/me')
 async def me(user=Depends(get_current_user)):
     return user
+
+# ---------- FILE UPLOAD (Emergent Object Storage) ----------
+UPLOAD_MAX_BYTES = 5 * 1024 * 1024  # 5 MB
+UPLOAD_ALLOWED_MIME = {'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/svg+xml'}
+
+
+def _public_file_url(request_base: str, storage_path: str) -> str:
+    """Construct a public URL to /api/files/{path} the frontend can put in <img src>."""
+    return f"/api/files/{storage_path}"
+
+
+@api.post('/upload')
+async def upload_file(file: UploadFile = File(...), user=Depends(get_current_user)):
+    """Upload an image to Emergent Object Storage. Returns {url, path, size, content_type}."""
+    data = await file.read()
+    if len(data) > UPLOAD_MAX_BYTES:
+        raise HTTPException(413, f'Ukuran file maksimal {UPLOAD_MAX_BYTES // (1024 * 1024)}MB')
+    content_type = (file.content_type or guess_content_type(file.filename or 'upload.bin')).lower()
+    if content_type not in UPLOAD_ALLOWED_MIME:
+        raise HTTPException(415, f'Tipe file tidak didukung: {content_type}. Gunakan JPG/PNG/WEBP/GIF/SVG')
+    ext = (file.filename or 'bin').rsplit('.', 1)[-1].lower() if file.filename and '.' in file.filename else 'bin'
+    if len(ext) > 5 or not ext.isalnum():
+        ext = 'bin'
+    uid = user.get('id', 'anon')
+    path = f'{STORAGE_APP_NAME}/uploads/{uid}/{uuid.uuid4()}.{ext}'
+    try:
+        result = put_object(path, data, content_type)
+    except Exception as e:
+        logger.error(f'Object storage upload failed: {e}')
+        raise HTTPException(502, 'Upload gagal ke object storage')
+    # Track in DB (source of truth for future soft-delete)
+    await db.files.insert_one({
+        'id': str(uuid.uuid4()),
+        'storage_path': result['path'],
+        'original_filename': file.filename,
+        'content_type': content_type,
+        'size': result.get('size', len(data)),
+        'uploader_id': uid,
+        'is_deleted': False,
+        'created_at': now_utc().isoformat(),
+    })
+    return {
+        'url': f"/api/files/{result['path']}",
+        'path': result['path'],
+        'size': result.get('size', len(data)),
+        'content_type': content_type,
+    }
+
+
+@api.get('/files/{path:path}')
+async def download_file(path: str):
+    """Serve any object from storage as a public GET. Safe because uploads are auth-gated."""
+    # Only allow paths inside our app prefix (defense in depth)
+    if not path.startswith(f'{STORAGE_APP_NAME}/'):
+        raise HTTPException(404, 'Not found')
+    # DB check: refuse if the file was soft-deleted
+    record = await db.files.find_one({'storage_path': path})
+    if record and record.get('is_deleted'):
+        raise HTTPException(404, 'File dihapus')
+    try:
+        content, content_type = get_object(path)
+    except Exception as e:
+        logger.warning(f'Object storage download {path}: {e}')
+        raise HTTPException(404, 'File tidak ditemukan')
+    if record and record.get('content_type'):
+        content_type = record['content_type']
+    return StreamingResponse(io.BytesIO(content), media_type=content_type, headers={
+        'Cache-Control': 'public, max-age=86400',
+    })
 
 # ---------- USERS ----------
 @api.get('/users')
@@ -1269,6 +1341,11 @@ async def start_scheduler():
     global _scheduler
     if _scheduler is not None:
         return
+    # Initialize object storage (survives re-publish)
+    try:
+        init_storage()
+    except Exception as e:
+        logger.error(f'Object storage init failed: {e}')
     _scheduler = AsyncIOScheduler(timezone='Asia/Jakarta')
     _scheduler.add_job(
         _cron_send_reminders,

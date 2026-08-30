@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { PageHeader } from "./Pengumuman";
-import { Settings, Image as ImageIcon, Palette, Type, RotateCcw, Save, MessageSquare, Copy, Eye, Handshake, Plus, Edit3, Trash2 } from "lucide-react";
+import { Settings, Image as ImageIcon, Palette, Type, RotateCcw, Save, MessageSquare, Copy, Eye, Handshake, Plus, Edit3, Trash2, Loader2 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { Card, CardContent } from "../components/ui/card";
 import { Button } from "../components/ui/button";
@@ -11,7 +11,7 @@ import { Badge } from "../components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
 import { toast } from "sonner";
-import { reminderAPI, sponsorAPI } from "../lib/api";
+import { API, reminderAPI, sponsorAPI } from "../lib/api";
 
 const PRESETS = [
   { name: "Emerald & Gold", primary: "#047857", primaryDark: "#065f46", accent: "#f59e0b" },
@@ -27,16 +27,32 @@ const Pengaturan = () => {
   const [local, setLocal] = useState(theme);
   const [logoPreview, setLogoPreview] = useState(theme.logo);
 
-  const handleFile = (e, key) => {
+  const [uploading, setUploading] = useState(null); // key currently uploading (for spinner)
+
+  const uploadToStorage = async (file) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const r = await API.post("/upload", fd, { headers: { "Content-Type": "multipart/form-data" } });
+    // r.data.url is a relative /api/files/... path
+    return r.data.url;
+  };
+
+  const handleFile = async (e, key) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 2 * 1024 * 1024) { toast.error("Ukuran gambar maksimal 2MB"); return; }
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      setLocal((l) => ({ ...l, [key]: ev.target.result }));
-      if (key === "logo") setLogoPreview(ev.target.result);
-    };
-    reader.readAsDataURL(file);
+    if (file.size > 5 * 1024 * 1024) { toast.error("Ukuran gambar maksimal 5MB"); return; }
+    setUploading(key);
+    try {
+      const url = await uploadToStorage(file);
+      setLocal((l) => ({ ...l, [key]: url }));
+      if (key === "logo") setLogoPreview(url);
+      toast.success("Gambar berhasil diunggah");
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "Upload gagal");
+    } finally {
+      setUploading(null);
+      e.target.value = "";
+    }
   };
 
   const save = async () => {
@@ -109,12 +125,15 @@ const Pengaturan = () => {
   const loadSponsors = () => sponsorAPI.list().then(setSponsors).catch(() => {});
   useEffect(() => { loadSponsors(); }, []);
 
-  const spReadFile = (e) => {
+  const spReadFile = async (e) => {
     const file = e.target.files?.[0]; if (!file) return;
-    if (file.size > 1 * 1024 * 1024) { toast.error("Logo maksimal 1MB"); return; }
-    const r = new FileReader();
-    r.onload = (ev) => setSpForm((f) => ({ ...f, logo: ev.target.result }));
-    r.readAsDataURL(file);
+    if (file.size > 2 * 1024 * 1024) { toast.error("Logo maksimal 2MB"); return; }
+    setUploading("sp-logo");
+    try {
+      const url = await uploadToStorage(file);
+      setSpForm((f) => ({ ...f, logo: url }));
+    } catch (err) { toast.error(err.response?.data?.detail || "Upload gagal"); }
+    finally { setUploading(null); e.target.value = ""; }
   };
 
   const spOpenNew = () => { setSpEditing(null); setSpForm(emptySp); setSpOpen(true); };
@@ -160,10 +179,12 @@ const Pengaturan = () => {
         <TabsContent value="hero">
           <Card><CardContent className="p-6">
             <h3 className="font-bold mb-1">Header Gambar Beranda (Hero Image)</h3>
-            <p className="text-xs text-slate-500 mb-4">Gambar besar yang muncul di halaman utama (Beranda / Login). Rekomendasi resolusi minimal 1920×1080 landscape. Maks 2MB.</p>
+            <p className="text-xs text-slate-500 mb-4">Gambar besar yang muncul di halaman utama (Beranda / Login). Rekomendasi resolusi minimal 1920×1080 landscape. Maks 5MB. <span className="text-emerald-700 font-semibold">Disimpan permanen di Emergent Object Storage — tidak hilang setelah re-publish.</span></p>
             {local.heroImage && <div className="mb-4 rounded-xl overflow-hidden border shadow-sm"><img src={local.heroImage} alt="hero" className="w-full max-h-72 object-cover" /></div>}
-            <input type="file" accept="image/*" id="hero" className="hidden" onChange={(e) => handleFile(e, "heroImage")} />
-            <Label htmlFor="hero" className="inline-block cursor-pointer px-4 py-2 rounded-lg brand-btn text-white text-sm font-semibold"><ImageIcon className="h-4 w-4 mr-1 inline-block" />Unggah Gambar Hero Baru</Label>
+            <input type="file" accept="image/*" id="hero" className="hidden" onChange={(e) => handleFile(e, "heroImage")} disabled={uploading === "heroImage"} />
+            <Label htmlFor="hero" className={`inline-block cursor-pointer px-4 py-2 rounded-lg brand-btn text-white text-sm font-semibold ${uploading === "heroImage" ? "opacity-60 pointer-events-none" : ""}`} data-testid="hero-upload-label">
+              {uploading === "heroImage" ? <><Loader2 className="h-4 w-4 mr-1 inline-block animate-spin" />Mengunggah ke Object Storage...</> : <><ImageIcon className="h-4 w-4 mr-1 inline-block" />Unggah Gambar Hero Baru</>}
+            </Label>
             <div className="mt-4"><Label className="text-xs">Atau paste URL gambar:</Label><Input value={local.heroImage || ""} onChange={(e) => setLocal({ ...local, heroImage: e.target.value })} placeholder="https://..." /></div>
           </CardContent></Card>
         </TabsContent>
@@ -193,11 +214,11 @@ const Pengaturan = () => {
           <div className="grid md:grid-cols-2 gap-5">
             <Card><CardContent className="p-6">
               <h3 className="font-bold mb-1">Logo Aplikasi</h3><p className="text-xs text-slate-500 mb-4">Ditampilkan di header, sidebar, dan halaman login. Format PNG/JPG, maks 2MB.</p>
-              <div className="flex items-center gap-4 mb-4"><img src={logoPreview} alt="logo" className="h-24 w-24 rounded-full object-cover shadow-lg border-4 border-emerald-50" /><div><input type="file" accept="image/*" id="logo" className="hidden" onChange={(e) => handleFile(e, "logo")} /><Label htmlFor="logo" className="inline-block cursor-pointer px-4 py-2 rounded-lg brand-btn text-white text-sm font-semibold">Unggah Logo Baru</Label></div></div>
+              <div className="flex items-center gap-4 mb-4"><img src={logoPreview} alt="logo" className="h-24 w-24 rounded-full object-cover shadow-lg border-4 border-emerald-50" /><div><input type="file" accept="image/*" id="logo" className="hidden" onChange={(e) => handleFile(e, "logo")} disabled={uploading === "logo"} /><Label htmlFor="logo" className={`inline-block cursor-pointer px-4 py-2 rounded-lg brand-btn text-white text-sm font-semibold ${uploading === "logo" ? "opacity-60 pointer-events-none" : ""}`}>{uploading === "logo" ? <><Loader2 className="h-3 w-3 animate-spin inline mr-1" />Mengunggah...</> : "Unggah Logo Baru"}</Label></div></div>
             </CardContent></Card>
             <Card><CardContent className="p-6">
               <h3 className="font-bold mb-1">Favicon (Icon Browser)</h3><p className="text-xs text-slate-500 mb-4">Ikon yang muncul di tab browser. Sebaiknya 64×64 atau 128×128 px.</p>
-              <div className="flex items-center gap-4 mb-4"><img src={local.favicon} alt="favicon" className="h-16 w-16 rounded-lg object-cover shadow border" /><div><input type="file" accept="image/*" id="favicon" className="hidden" onChange={(e) => handleFile(e, "favicon")} /><Label htmlFor="favicon" className="inline-block cursor-pointer px-4 py-2 rounded-lg brand-outline-btn text-sm font-semibold">Unggah Favicon</Label></div></div>
+              <div className="flex items-center gap-4 mb-4"><img src={local.favicon} alt="favicon" className="h-16 w-16 rounded-lg object-cover shadow border" /><div><input type="file" accept="image/*" id="favicon" className="hidden" onChange={(e) => handleFile(e, "favicon")} disabled={uploading === "favicon"} /><Label htmlFor="favicon" className={`inline-block cursor-pointer px-4 py-2 rounded-lg brand-outline-btn text-sm font-semibold ${uploading === "favicon" ? "opacity-60 pointer-events-none" : ""}`}>{uploading === "favicon" ? <><Loader2 className="h-3 w-3 animate-spin inline mr-1" />Mengunggah...</> : "Unggah Favicon"}</Label></div></div>
             </CardContent></Card>
           </div>
         </TabsContent>
