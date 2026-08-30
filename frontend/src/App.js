@@ -1,9 +1,10 @@
 import React from "react";
 import "./App.css";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AppProvider, useApp } from "./context/AppContext";
 import { Toaster } from "./components/ui/sonner";
 import LoginPage from "./pages/LoginPage";
+import AuthCallback from "./pages/AuthCallback";
 import DashboardLayout from "./layouts/DashboardLayout";
 import Dashboard from "./pages/Dashboard";
 import Pengumuman from "./pages/Pengumuman";
@@ -33,6 +34,11 @@ const ADMIN_ROLES = ["admin", "super_admin"];
 const SUPER_ADMIN_ONLY = ["super_admin"];
 
 function AppRoutes() {
+  const location = useLocation();
+  // CRITICAL: Handle Emergent OAuth callback synchronously — must run BEFORE ProtectedRoute
+  if (typeof window !== "undefined" && location.hash?.includes("session_id=")) {
+    return <AuthCallback />;
+  }
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />

@@ -62,16 +62,19 @@ export const AppProvider = ({ children }) => {
     };
     (async () => {
       await fetchSettings();
-      if (localStorage.getItem("dmr_token")) {
-        try {
-          const u = await authAPI.me();
-          if (mounted) setUser(u);
-        } catch (err) {
-          console.warn("Session expired:", err?.message || err);
-          localStorage.removeItem("dmr_token");
-          localStorage.removeItem("dmr_user");
-          if (mounted) setUser(null);
-        }
+      // Skip /me check if OAuth callback in progress — AuthCallback will handle it
+      if (window.location.hash?.includes("session_id=")) {
+        if (mounted) setLoading(false);
+        return;
+      }
+      // Try /me regardless of localStorage token (cookie may exist)
+      try {
+        const u = await authAPI.me();
+        if (mounted) setUser(u);
+      } catch (err) {
+        localStorage.removeItem("dmr_token");
+        localStorage.removeItem("dmr_user");
+        if (mounted) setUser(null);
       }
       if (mounted) setLoading(false);
     })();
@@ -123,12 +126,15 @@ export const AppProvider = ({ children }) => {
   const refreshUsers = async () => {
     try { const list = await usersAPI.list(); setUsers(list); return list; } catch { return []; }
   };
+  const refreshCurrentUser = async () => {
+    try { const u = await authAPI.me(); setUser(u); return u; } catch { return null; }
+  };
   const addUser = async (u) => { const created = await usersAPI.create(u); await refreshUsers(); return created; };
   const updateUser = async (id, patch) => { await usersAPI.update(id, patch); await refreshUsers(); };
   const deleteUser = async (id) => { await usersAPI.remove(id); await refreshUsers(); };
 
   const contextValue = useMemo(
-    () => ({ theme, updateTheme, resetTheme, user, login, logout, users, refreshUsers, addUser, updateUser, deleteUser, loading }),
+    () => ({ theme, updateTheme, resetTheme, user, login, logout, refreshCurrentUser, users, refreshUsers, addUser, updateUser, deleteUser, loading }),
     [theme, user, users, loading]
   );
 

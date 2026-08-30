@@ -313,11 +313,33 @@ def _make_token(user: dict) -> str:
 async def get_current_user(
     cred: HTTPAuthorizationCredentials = Depends(security),
     cookie_token: Optional[str] = Cookie(default=None, alias=AUTH_COOKIE),
+    session_token: Optional[str] = Cookie(default=None),
 ):
-    # Prefer httpOnly cookie; fall back to Authorization header for backward compat
+    # 1) Emergent Google Auth session cookie (checked first — new preferred flow)
+    if session_token:
+        sess = await db.user_sessions.find_one({'session_token': session_token})
+        if sess:
+            exp = sess.get('expires_at')
+            if isinstance(exp, str):
+                try: exp = datetime.fromisoformat(exp)
+                except Exception: exp = None
+            if exp and exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+            if exp and exp > datetime.now(timezone.utc):
+                u = await db.users.find_one({'id': sess.get('user_id')})
+                if u:
+                    return _clean(dict(u))
+    # 2) Existing JWT cookie / Bearer header (email-password flow)
     token = cookie_token
     if not token and cred:
         token = cred.credentials
+    # If bearer credential looks like an emergent session_token (present in DB), accept it too
+    if token and not cookie_token:
+        sess = await db.user_sessions.find_one({'session_token': token})
+        if sess:
+            u = await db.users.find_one({'id': sess.get('user_id')})
+            if u:
+                return _clean(dict(u))
     if not token:
         raise HTTPException(401, 'Not authenticated')
     try:
@@ -429,15 +451,95 @@ async def login(data: LoginIn, response: Response):
     )
     return {'token': token, 'user': _clean(dict(u))}
 
-@api.post('/auth/logout')
-async def logout(response: Response):
-    response.delete_cookie(
-        key=AUTH_COOKIE,
-        path='/',
-        secure=COOKIE_SECURE,
-        httponly=True,
-        samesite=COOKIE_SAMESITE,
+@api.post('/auth/emergent-session')
+async def emergent_session(response: Response, x_session_id: str = Header(..., alias='X-Session-ID')):
+    """Exchange an Emergent Auth session_id (from URL fragment) for our own session cookie.
+
+    Flow: frontend redirects to auth.emergentagent.com → user returns with #session_id → frontend
+    POSTs the session_id here → we call Emergent's /session-data to get user profile + session_token,
+    upsert local user (auto-provision role='warga', status='pending' for NEW emails), store the
+    session token, and set an httpOnly `session_token` cookie.
+    """
+    import httpx as _httpx
+    try:
+        async with _httpx.AsyncClient(timeout=_httpx.Timeout(15.0)) as http:
+            r = await http.get(
+                'https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data',
+                headers={'X-Session-ID': x_session_id},
+            )
+        if r.status_code >= 400:
+            raise HTTPException(401, f'Invalid Emergent session ({r.status_code})')
+        data = r.json()
+    except _httpx.HTTPError as e:
+        raise HTTPException(502, f'Failed to reach Emergent Auth: {e}')
+
+    email = (data.get('email') or '').lower().strip()
+    name = data.get('name') or email.split('@')[0]
+    picture = data.get('picture') or ''
+    session_token = data.get('session_token')
+    if not email or not session_token:
+        raise HTTPException(500, 'Emergent Auth returned incomplete data')
+
+    # Upsert user (auto-provision as pending warga if new)
+    user = await db.users.find_one({'email': email})
+    if not user:
+        uid = f'user_{uuid.uuid4().hex[:12]}'
+        user = {
+            'id': uid,
+            'name': name,
+            'email': email,
+            'password': '',  # OAuth users have no local password
+            'role': 'warga',
+            'status': 'pending',
+            'picture': picture,
+            'auth_provider': 'google',
+            'joinedAt': now_utc().isoformat(),
+        }
+        await db.users.insert_one(user)
+    else:
+        # Update profile bits (name/picture) if changed; keep role/status intact
+        patch = {}
+        if name and name != user.get('name'): patch['name'] = name
+        if picture and picture != user.get('picture'): patch['picture'] = picture
+        if 'auth_provider' not in user: patch['auth_provider'] = 'google'
+        if patch:
+            await db.users.update_one({'id': user['id']}, {'$set': patch})
+            user.update(patch)
+
+    # Store session first — even for pending users — so admin can see who tried to sign in.
+    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    await db.user_sessions.update_one(
+        {'session_token': session_token},
+        {'$set': {
+            'user_id': user['id'],
+            'session_token': session_token,
+            'expires_at': expires_at.isoformat(),
+            'created_at': now_utc().isoformat(),
+        }},
+        upsert=True,
     )
+
+    if user.get('status') != 'active':
+        raise HTTPException(403, 'Akun Anda belum aktif. Mohon tunggu persetujuan admin.')
+
+    # Set httpOnly session cookie (SameSite=None for cross-origin OAuth callback flow safety)
+    response.set_cookie(
+        key='session_token',
+        value=session_token,
+        max_age=7 * 24 * 3600,
+        path='/',
+        secure=True,
+        httponly=True,
+        samesite='none',
+    )
+    return {'user': _clean(dict(user))}
+
+@api.post('/auth/logout')
+async def logout(response: Response, session_token: Optional[str] = Cookie(default=None)):
+    if session_token:
+        await db.user_sessions.delete_one({'session_token': session_token})
+    response.delete_cookie(key=AUTH_COOKIE, path='/', secure=COOKIE_SECURE, httponly=True, samesite=COOKIE_SAMESITE)
+    response.delete_cookie(key='session_token', path='/', secure=True, httponly=True, samesite='none')
     return {'ok': True}
 
 @api.get('/auth/me')
