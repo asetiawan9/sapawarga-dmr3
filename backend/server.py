@@ -103,6 +103,7 @@ class SettingsIn(BaseModel):
     bankAccount: Optional[str] = None
     bankHolder: Optional[str] = None
     reminderTemplate: Optional[str] = None
+    saldoAwalKas: Optional[int] = None
 
 class WargaInfoIn(BaseModel):
     blok: str
@@ -958,31 +959,51 @@ async def list_blok():
 # ---------- KAS ----------
 @api.get('/kas')
 async def get_kas(bulan: Optional[str] = None, user=Depends(get_current_user)):
-    """bulan format YYYY-MM. If provided, filter and compute month-only stats."""
+    """bulan format YYYY-MM. If provided, filter tx to that month.
+    saldoAwal = opening ledger balance (settings.saldoAwalKas) + all tx BEFORE the month.
+    saldoAkhir = saldoAwal + net of THIS month's filtered tx.
+    """
+    settings_doc = await db.settings.find_one({'id': 'app'}) or {}
+    ledger_opening = int(settings_doc.get('saldoAwalKas', 0) or 0)
+
     q = {}
     if bulan:
         q = {'tanggal': {'$regex': f'^{bulan}'}}
     tx = await db.kas_tx.find(q).sort('tanggal', 1).to_list(5000)
     tx = [_clean(dict(t)) for t in tx]
-    # Global saldo (all transactions)
-    all_tx = await db.kas_tx.find().to_list(5000)
-    all_masuk = sum(t.get('jumlah', 0) for t in all_tx if t.get('jenis') == 'masuk')
-    all_keluar = sum(t.get('jumlah', 0) for t in all_tx if t.get('jenis') == 'keluar')
-    saldoAkhir = all_masuk - all_keluar
-    # Month stats
+
     pemasukan = sum(t['jumlah'] for t in tx if t['jenis'] == 'masuk')
     pengeluaran = sum(t['jumlah'] for t in tx if t['jenis'] == 'keluar')
-    saldoAwal = saldoAkhir - (pemasukan - pengeluaran) if bulan else 0
-    return {'saldoAwal': saldoAwal, 'pemasukan': pemasukan, 'pengeluaran': pengeluaran, 'saldoAkhir': saldoAkhir, 'transaksi': tx}
+
+    if bulan:
+        # Sum net of transactions strictly BEFORE this month
+        prev_agg = await db.kas_tx.aggregate([
+            {'$match': {'tanggal': {'$lt': f'{bulan}-01'}}},
+            {'$group': {'_id': '$jenis', 'total': {'$sum': '$jumlah'}}}
+        ]).to_list(10)
+        prev_map = {r['_id']: r['total'] for r in prev_agg}
+        saldoAwal = ledger_opening + prev_map.get('masuk', 0) - prev_map.get('keluar', 0)
+        saldoAkhir = saldoAwal + pemasukan - pengeluaran
+    else:
+        saldoAwal = ledger_opening
+        saldoAkhir = saldoAwal + pemasukan - pengeluaran
+
+    return {'saldoAwal': saldoAwal, 'ledgerOpening': ledger_opening,
+            'pemasukan': pemasukan, 'pengeluaran': pengeluaran,
+            'saldoAkhir': saldoAkhir, 'transaksi': tx}
 
 BULAN_ID_LIST = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
 
 async def sync_iuran_from_kas(tx: dict):
-    """Auto-mark iuran as 'lunas' when kas_tx is category 'Iuran K3'.
+    """Auto-mark iuran as 'lunas' when kas_tx is category 'Iuran K3' AND jenis 'masuk'.
     Parses blok names and month(s) from keterangan.
     """
     import re as _re
     if tx.get('kategori') != 'Iuran K3':
+        return
+    # Only real inflows (payments received) mark iuran as lunas.
+    # Prevents a mistakenly-entered outflow from crediting a resident.
+    if tx.get('jenis') != 'masuk':
         return
     ket = tx.get('keterangan', '')
     tanggal = tx.get('tanggal', '')

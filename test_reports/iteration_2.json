@@ -1,0 +1,31 @@
+{
+  "summary": "Executed 17 backend regression tests (7 existing sync_and_kas + 10 new kas_settings_regression). 16/17 passed. Found 1 data-integrity bug: L3 Juli tx (1.050.000) still stored as jenis='keluar' instead of 'masuk' — main agent claimed to flip L3/G2/F8 but only G2 & F8 are masuk; L3 is still keluar. This causes Juli 2026 pemasukan=750.000 (expected 1.800.000) and pengeluaran=1.070.000 (expected 20.000). Iuran statuses for L3 still resolve to lunas because sync_iuran_from_kas parses regardless of jenis, but Kas totals & running balance are wrong (saldoAwal Aug will be 10.956.100 - 320.000 = 10.636.100 instead of +1.780.000 = 12.736.100).",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/kas?bulan=2026-07", "issue": "Juli 2026 pemasukan=750.000 (expected 1.800.000), pengeluaran=1.070.000 (expected 20.000). Root cause: kas_tx for Blok L3 (2026-07-02, 1.050.000, 'Titipan K3 - Blok L3 (Bulan Juli s.d. Desember)') is stored with jenis='keluar' — the direction flip for L3 that main agent claimed to have applied was NOT persisted. G2 (300k) and F8 (150k) are correctly 'masuk'. Consequence: saldoAwal Agustus is wrong; monthly running-balance ledger is off by 2.100.000 (1.050k should be +, not -).", "priority": "HIGH"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_sync_and_kas.py",
+    "/app/backend/tests/test_kas_settings_regression.py",
+    "/app/test_reports/pytest/sync_kas_results.xml",
+    "/app/test_reports/pytest/kas_settings_results.xml"
+  ],
+  "action_items": [
+    "Flip the L3 Juli kas_tx (2026-07-02, 1.050.000, 'Titipan K3 - Blok L3 (Bulan Juli s.d. Desember)') from jenis='keluar' to jenis='masuk' in MongoDB. Confirm G2 (2026-07-25, 300k) and F8 (2026-07-29, 150k) remain 'masuk'. After fix, GET /api/kas?bulan=2026-07 should return pemasukan=1.800.000, pengeluaran=20.000, and GET /api/kas?bulan=2026-08 should return saldoAwal=12.736.100."
+  ],
+  "critical_code_review_comments": [
+    "server.py get_kas / sync_iuran_from_kas: sync_iuran_from_kas() appears to accept BOTH masuk and keluar Iuran K3 tx when marking iuran lunas (that's how L3 iuran-status test passes despite wrong jenis). Consider restricting to jenis='masuk' only — otherwise a mistakenly-entered outflow could still mark iuran lunas.",
+    "settings.saldoAwalKas: no lower-bound validation. Consider forbidding negative values and adding audit log when super_admin edits (currently silent update)."
+  ],
+  "updated_files": ["/app/backend/tests/test_kas_settings_regression.py"],
+  "success_rate": {"backend": "94% (16/17)", "frontend": "n/a (skipped)"},
+  "test_credentials": "dm.residence24@gmail.com / #Admin@2026# (super_admin, from /app/memory/test_credentials.md)",
+  "seed_data_creation": "No permanent seed added. Tests create then delete disposable kas_tx and reset iuran rows to belum in teardown.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "After main agent flips L3 kas_tx jenis to 'masuk', re-run: pytest /app/backend/tests/test_kas_settings_regression.py::test_kas_juli_2026_totals -v. All 17 tests should then pass. Existing pytest suite /app/backend/tests/test_sync_and_kas.py already covers iuran-status expectations for L3/G2/F8/A5/A8 and passes.",
+  "rca of the issue": "Main agent's summary claimed 'flipped 3 wrong-direction Iuran K3 kas_tx (L3=1.050k, G2=300k, F8=150k) from keluar→masuk'. Verification via GET /api/kas?bulan=2026-07 shows only 2 were actually flipped (G2, F8). L3 remains jenis='keluar'. Likely cause: the update script targeted G2 and F8 by keterangan match but missed L3, or the L3 update was rolled back. Reproduction: GET /api/kas?bulan=2026-07 → observe pemasukan=750k, pengeluaran=1.070k, and the L3 tx listed under jenis='keluar'. Fix: db.kas_tx.update_one({keterangan match L3 Juli}, {'$set': {'jenis': 'masuk'}}) then GET /api/kas will show correct totals."
+}

@@ -44,7 +44,7 @@ const Iuran = () => {
   useEffect(() => {
     load(); loadKas();
     // Realtime polling every 25s
-    const iv = setInterval(() => { load(); loadKas(); }, 25000);
+    const iv = setInterval(() => { load(); loadKas(); }, 8000);
     const onFocus = () => { load(); loadKas(); };
     window.addEventListener("focus", onFocus);
     return () => { clearInterval(iv); window.removeEventListener("focus", onFocus); };

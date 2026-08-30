@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { PageHeader } from "./Pengumuman";
-import { PiggyBank, ArrowUpRight, ArrowDownRight, Plus, Edit3, Trash2, Search, FileDown, FileSpreadsheet, FileText } from "lucide-react";
+import { PiggyBank, ArrowUpRight, ArrowDownRight, Plus, Edit3, Trash2, Search, FileDown, FileSpreadsheet, FileText, Settings2 } from "lucide-react";
 import { Card, CardContent } from "../components/ui/card";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -54,8 +54,9 @@ const MONTH_OPTIONS = (() => {
 const emptyForm = { tanggal: "", keterangan: "", jenis: "masuk", jumlah: "", kategori: "Iuran K3" };
 
 const KasRT = () => {
-  const { user, theme } = useApp();
+  const { user, theme, updateTheme } = useApp();
   const canEdit = user.role === "admin" || user.role === "super_admin";
+  const isSuper = user.role === "super_admin";
   const [kas, setKas] = useState({ saldoAwal: 0, pemasukan: 0, pengeluaran: 0, saldoAkhir: 0, transaksi: [] });
   const [chartData, setChartData] = useState([]);
   const [bulan, setBulan] = useState(currentMonthValue());
@@ -74,7 +75,7 @@ const KasRT = () => {
   useEffect(() => {
     load();
     // Realtime auto-refresh every 25 seconds and on window focus
-    const iv = setInterval(load, 25000);
+    const iv = setInterval(load, 8000);
     const onFocus = () => load();
     window.addEventListener("focus", onFocus);
     return () => { clearInterval(iv); window.removeEventListener("focus", onFocus); };
@@ -212,7 +213,31 @@ const KasRT = () => {
       />
 
       <div className="grid md:grid-cols-4 gap-4 mb-6">
-        <Card><CardContent className="p-5"><div className="text-xs text-slate-500 font-semibold">SALDO AWAL BULAN</div><div className="text-xl font-extrabold text-slate-800 mt-1">{formatIDR(kas.saldoAwal)}</div></CardContent></Card>
+        <Card><CardContent className="p-5">
+          <div className="flex items-start justify-between">
+            <div>
+              <div className="text-xs text-slate-500 font-semibold">SALDO AWAL BULAN</div>
+              <div className="text-xl font-extrabold text-slate-800 mt-1" data-testid="kas-saldo-awal">{formatIDR(kas.saldoAwal)}</div>
+              <div className="text-[10px] text-slate-400 mt-1">Opening Ledger: {formatIDR(kas.ledgerOpening || 0)}</div>
+            </div>
+            {isSuper && <button
+              className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-emerald-700"
+              title="Edit Saldo Awal Ledger"
+              data-testid="kas-edit-saldo-awal"
+              onClick={async () => {
+                const v = window.prompt("Saldo Awal Ledger (opening balance sebelum transaksi apapun). Masukkan angka rupiah tanpa titik/koma:", String(kas.ledgerOpening || 0));
+                if (v === null) return;
+                const n = parseInt(v.replace(/[^0-9-]/g, ""), 10);
+                if (isNaN(n)) { toast.error("Input harus angka"); return; }
+                try {
+                  await updateTheme({ saldoAwalKas: n });
+                  toast.success("Saldo Awal Ledger disimpan");
+                  load();
+                } catch { toast.error("Gagal simpan"); }
+              }}
+            ><Settings2 className="h-4 w-4" /></button>}
+          </div>
+        </CardContent></Card>
         <Card className="border-emerald-100"><CardContent className="p-5"><div className="text-xs text-emerald-700 font-semibold">PEMASUKAN (KREDIT)</div><div className="text-xl font-extrabold text-emerald-700 mt-1">{formatIDR(kas.pemasukan)}</div></CardContent></Card>
         <Card className="border-red-100"><CardContent className="p-5"><div className="text-xs text-red-700 font-semibold">PENGELUARAN (DEBET)</div><div className="text-xl font-extrabold text-red-700 mt-1">{formatIDR(kas.pengeluaran)}</div></CardContent></Card>
         <Card className="border-amber-100"><CardContent className="p-5"><div className="text-xs text-amber-700 font-semibold">SALDO AKHIR (TOTAL)</div><div className="text-xl font-extrabold text-amber-700 mt-1">{formatIDR(kas.saldoAkhir)}</div><div className="text-[10px] text-slate-500 mt-1">Kumulatif semua bulan</div></CardContent></Card>
