@@ -468,11 +468,14 @@ async def upload_file(file: UploadFile = File(...), user=Depends(get_current_use
         ext = 'bin'
     uid = user.get('id', 'anon')
     path = f'{STORAGE_APP_NAME}/uploads/{uid}/{uuid.uuid4()}.{ext}'
+    result: dict = {}
     try:
         result = put_object(path, data, content_type)
     except Exception as e:
         logger.error(f'Object storage upload failed: {e}')
         raise HTTPException(502, 'Upload gagal ke object storage')
+    if not result or 'path' not in result:
+        raise HTTPException(502, 'Upload gagal: storage tidak mengembalikan path')
     # Track in DB (source of truth for future soft-delete)
     await db.files.insert_one({
         'id': str(uuid.uuid4()),
