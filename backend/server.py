@@ -152,6 +152,41 @@ class PengumumanIn(BaseModel):
     body: str
     pinned: bool = False
     image: str = ''
+    tanggal: str = ''
+
+class PengumumanPatch(BaseModel):
+    title: Optional[str] = None
+    category: Optional[str] = None
+    body: Optional[str] = None
+    pinned: Optional[bool] = None
+    image: Optional[str] = None
+    tanggal: Optional[str] = None
+
+class PetugasLayananIn(BaseModel):
+    nama: str
+    jenis: Literal['tukang_taman', 'petugas_sampah']
+    kontak: str = ''
+    foto: str = ''
+    jadwal: str = ''  # e.g. "Senin & Kamis, 07:00-10:00"
+    catatan: str = ''
+    active: bool = True
+
+class PetugasLayananPatch(BaseModel):
+    nama: Optional[str] = None
+    jenis: Optional[Literal['tukang_taman', 'petugas_sampah']] = None
+    kontak: Optional[str] = None
+    foto: Optional[str] = None
+    jadwal: Optional[str] = None
+    catatan: Optional[str] = None
+    active: Optional[bool] = None
+
+class AbsensiLayananIn(BaseModel):
+    petugas_id: str
+    tanggal: str  # YYYY-MM-DD
+    jam: str = ''
+    status: Literal['hadir', 'izin', 'tidak_hadir'] = 'hadir'
+    foto: List[str] = []
+    catatan: str = ''
 
 class IuranIn(BaseModel):
     warga: str
@@ -748,6 +783,22 @@ async def public_summary():
     kegiatan_upcoming = await db.kegiatan.find({'tanggal': {'$gte': tanggal_now}}).sort('tanggal', 1).to_list(5)
     kegiatan_out = [{'nama': k.get('nama'), 'tanggal': k.get('tanggal'), 'jam': k.get('jam'), 'lokasi': k.get('lokasi')} for k in kegiatan_upcoming]
 
+    # Aktivitas petugas layanan terbaru (3 latest, hanya yang hadir dengan foto)
+    absensi_recent = await db.absensi_layanan.find({'status': 'hadir'}).sort('tanggal', -1).to_list(3)
+    p_map = {p['id']: p async for p in db.petugas_layanan.find()}
+    petugas_out = []
+    for a in absensi_recent:
+        p = p_map.get(a.get('petugas_id'))
+        petugas_out.append({
+            'nama': (p or {}).get('nama', '-'),
+            'jenis': (p or {}).get('jenis', ''),
+            'foto_profil': (p or {}).get('foto', ''),
+            'foto_bertugas': a.get('foto', []),
+            'tanggal': a.get('tanggal'),
+            'jam': a.get('jam', ''),
+            'catatan': a.get('catatan', ''),
+        })
+
     # Kontak Pos Satpam: prefer live from kontak collection, fallback settings
     kontak_satpam = await db.kontak.find_one({'$or': [{'nama': {'$regex': 'Satpam', '$options': 'i'}}, {'kategori': {'$regex': 'Keamanan|Satpam', '$options': 'i'}}]})
     pos_satpam_live = (kontak_satpam or {}).get('nomor')
@@ -782,6 +833,7 @@ async def public_summary():
         },
         'sponsors': sponsors_active_out,
         'kegiatan': kegiatan_out,
+        'petugas_layanan_recent': petugas_out,
     }
 
 # ---------- WARGA INFO (per blok) ----------
@@ -835,12 +887,81 @@ async def list_pengumuman():
 @api.post('/pengumuman')
 async def create_pengumuman(data: PengumumanIn, user=Depends(require_roles('admin', 'super_admin'))):
     doc = {**data.model_dump(), 'id': str(uuid.uuid4()), 'author': user['name'], 'date': datetime.utcnow().strftime('%Y-%m-%d')}
+    if not doc.get('tanggal'): doc['tanggal'] = doc['date']
     await db.pengumuman.insert_one(doc)
     return _clean(dict(doc))
+
+@api.put('/pengumuman/{pid}')
+async def update_pengumuman(pid: str, data: PengumumanPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    if not patch: raise HTTPException(400, 'No changes')
+    r = await db.pengumuman.update_one({'id': pid}, {'$set': patch})
+    if r.matched_count == 0: raise HTTPException(404, 'Not found')
+    return _clean(dict(await db.pengumuman.find_one({'id': pid})))
 
 @api.delete('/pengumuman/{pid}')
 async def delete_pengumuman(pid: str, user=Depends(require_roles('admin', 'super_admin'))):
     await db.pengumuman.delete_one({'id': pid})
+    return {'ok': True}
+
+# ---------- PETUGAS LAYANAN (Tukang Taman & Petugas Sampah) + ABSENSI ----------
+@api.get('/petugas-layanan')
+async def list_petugas_layanan(jenis: Optional[str] = None):
+    q = {'jenis': jenis} if jenis else {}
+    rows = await db.petugas_layanan.find(q).sort('nama', 1).to_list(200)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/petugas-layanan')
+async def create_petugas_layanan(data: PetugasLayananIn, user=Depends(require_roles('admin', 'super_admin'))):
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4()), 'created_at': now_utc().isoformat()}
+    await db.petugas_layanan.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.put('/petugas-layanan/{pid}')
+async def update_petugas_layanan(pid: str, data: PetugasLayananPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    if not patch: raise HTTPException(400, 'No changes')
+    r = await db.petugas_layanan.update_one({'id': pid}, {'$set': patch})
+    if r.matched_count == 0: raise HTTPException(404, 'Not found')
+    return _clean(dict(await db.petugas_layanan.find_one({'id': pid})))
+
+@api.delete('/petugas-layanan/{pid}')
+async def delete_petugas_layanan(pid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    await db.petugas_layanan.delete_one({'id': pid})
+    await db.absensi_layanan.delete_many({'petugas_id': pid})
+    return {'ok': True}
+
+@api.get('/absensi-layanan')
+async def list_absensi_layanan(petugas_id: Optional[str] = None, jenis: Optional[str] = None, limit: int = 200):
+    q = {}
+    if petugas_id: q['petugas_id'] = petugas_id
+    rows = await db.absensi_layanan.find(q).sort('tanggal', -1).to_list(limit)
+    p_map = {p['id']: p async for p in db.petugas_layanan.find()}
+    out = []
+    for r in rows:
+        clean = _clean(dict(r))
+        p = p_map.get(clean.get('petugas_id'))
+        if p:
+            if jenis and p.get('jenis') != jenis: continue
+            clean['petugas_nama'] = p.get('nama')
+            clean['petugas_jenis'] = p.get('jenis')
+            clean['petugas_foto'] = p.get('foto')
+        out.append(clean)
+    return out
+
+@api.post('/absensi-layanan')
+async def create_absensi_layanan(data: AbsensiLayananIn, user=Depends(require_roles('admin', 'super_admin'))):
+    petugas = await db.petugas_layanan.find_one({'id': data.petugas_id})
+    if not petugas: raise HTTPException(404, 'Petugas tidak ditemukan')
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4()), 'created_at': now_utc().isoformat()}
+    await db.absensi_layanan.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.delete('/absensi-layanan/{aid}')
+async def delete_absensi_layanan(aid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    await db.absensi_layanan.delete_one({'id': aid})
+    return {'ok': True}
+
     return {'ok': True}
 
 # ---------- IURAN ----------

@@ -38,7 +38,19 @@ export const usersAPI = {
 export const pengumumanAPI = {
   list: () => API.get("/pengumuman").then((r) => r.data),
   create: (data) => API.post("/pengumuman", data).then((r) => r.data),
+  update: (id, data) => API.put(`/pengumuman/${id}`, data).then((r) => r.data),
   remove: (id) => API.delete(`/pengumuman/${id}`).then((r) => r.data),
+};
+export const petugasLayananAPI = {
+  list: (jenis) => API.get("/petugas-layanan", { params: jenis ? { jenis } : {} }).then((r) => r.data),
+  create: (d) => API.post("/petugas-layanan", d).then((r) => r.data),
+  update: (id, d) => API.put(`/petugas-layanan/${id}`, d).then((r) => r.data),
+  remove: (id) => API.delete(`/petugas-layanan/${id}`).then((r) => r.data),
+};
+export const absensiLayananAPI = {
+  list: (params) => API.get("/absensi-layanan", { params }).then((r) => r.data),
+  create: (d) => API.post("/absensi-layanan", d).then((r) => r.data),
+  remove: (id) => API.delete(`/absensi-layanan/${id}`).then((r) => r.data),
 };
 export const iuranAPI = {
   list: (params) => API.get("/iuran", { params }).then((r) => r.data),

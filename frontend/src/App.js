@@ -15,6 +15,7 @@ import LaporanKejadian from "./pages/LaporanKejadian";
 import Kegiatan from "./pages/Kegiatan";
 import JadwalSatpam from "./pages/JadwalSatpam";
 import IdentitasSatpam from "./pages/IdentitasSatpam";
+import LayananLingkungan from "./pages/LayananLingkungan";
 import Galeri from "./pages/Galeri";
 import SuratMenyurat from "./pages/SuratMenyurat";
 import UMKM from "./pages/UMKM";
@@ -52,6 +53,7 @@ function AppRoutes() {
         <Route path="kegiatan" element={<Kegiatan />} />
         <Route path="jadwal-satpam" element={<JadwalSatpam />} />
         <Route path="identitas-satpam" element={<RequireAuth roles={ADMIN_ROLES}><IdentitasSatpam /></RequireAuth>} />
+        <Route path="layanan-lingkungan" element={<LayananLingkungan />} />
         <Route path="galeri" element={<Galeri />} />
         <Route path="surat" element={<SuratMenyurat />} />
         <Route path="umkm" element={<UMKM />} />

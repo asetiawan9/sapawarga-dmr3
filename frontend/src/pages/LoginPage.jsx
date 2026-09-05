@@ -50,7 +50,7 @@ const LoginPage = () => {
 
   // Prioritaskan settings LIVE dari /public/summary (auto-refresh 20s) daripada theme cache
   const s = summary?.settings || {};
-  const heroImage = s.heroImage || theme.heroImage || "https://images.unsplash.com/photo-1613977257363-707ba9348227?w=1920&auto=format&fit=crop";
+  const heroImage = s.heroImage || theme.heroImage || "https://customer-assets-lqy194kg.emergentagent.net/job_sapawarga-enhanced/artifacts/5iv2s4na_Beranda%20Aplikasi%20SapaWargaDMR%231.png";
   const liveLogo = s.logo || theme.logo;
   const liveAppName = s.appName || theme.appName;
   const liveTagline = s.appTagline || theme.appTagline;
@@ -307,6 +307,37 @@ const LoginPage = () => {
           </CardContent>
         </Card>
 
+        {/* AKTIVITAS PETUGAS LINGKUNGAN */}
+        {summary?.petugas_layanan_recent?.length > 0 && (
+          <Card className="border-slate-100">
+            <CardContent className="p-6">
+              <div className="flex items-center gap-2 mb-4">
+                <div className="h-9 w-9 rounded-lg bg-emerald-100 text-emerald-700 grid place-items-center font-bold">🧹</div>
+                <div>
+                  <h3 className="font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Aktivitas Petugas Lingkungan Terbaru</h3>
+                  <p className="text-xs text-slate-500">Tukang Taman & Petugas Sampah yang sedang/baru saja bertugas</p>
+                </div>
+              </div>
+              <div className="grid md:grid-cols-3 gap-3" data-testid="petugas-activity-grid">
+                {summary.petugas_layanan_recent.map((p, i) => (
+                  <div key={i} className="rounded-xl border bg-white p-3 flex gap-3">
+                    {p.foto_profil ? <img src={p.foto_profil} alt={p.nama} className="h-12 w-12 rounded-full object-cover ring-2 ring-emerald-200 shrink-0" /> : <div className="h-12 w-12 rounded-full bg-slate-100 grid place-items-center shrink-0"><UserIcon className="h-6 w-6 text-slate-400" /></div>}
+                    <div className="flex-1 min-w-0">
+                      <div className="font-semibold text-sm text-slate-800 truncate">{p.nama}</div>
+                      <div className="text-[10px] uppercase tracking-wider text-emerald-700 font-bold">{p.jenis === "tukang_taman" ? "Tukang Taman" : "Petugas Sampah"}</div>
+                      <div className="text-xs text-slate-500 mt-0.5">{p.tanggal} {p.jam}</div>
+                      {p.foto_bertugas?.length > 0 && (
+                        <div className="flex gap-1 mt-2 overflow-x-auto">
+                          {p.foto_bertugas.slice(0, 3).map((f, j) => <img key={j} src={f} alt="" className="h-12 w-12 rounded object-cover shrink-0 border" />)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {/* Footer */}

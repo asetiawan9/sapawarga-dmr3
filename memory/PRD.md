@@ -84,3 +84,6 @@ See `/app/memory/test_credentials.md`.
 - Auth is now cookie-first. Do NOT re-introduce `Authorization: Bearer` as the ONLY auth path.
 - Any auth change → call `integration_playbook_expert_v2` FIRST.
 - Regression suite: `/app/backend/tests/test_auth_cookie.py` (17 tests).
+
+## Recent Changes (Feb 2026)
+- **Social Share OG Image**: Replaced default logo OG image with new Beranda hero (`Beranda Aplikasi SapaWargaDMR#1.png`) in `/app/frontend/public/index.html` (both og:image + twitter:image). Live Beranda `heroImage` in DB also updated. Seed default in `seed_data.py` + LoginPage.jsx fallback synced. Social media crawlers (WhatsApp/FB/Twitter) will now preview the DM Residence gate photo when links are shared.

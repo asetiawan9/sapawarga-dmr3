@@ -6,7 +6,7 @@ DEFAULT_LOGO = "https://customer-assets-jai6qajn.emergentagent.net/job_f64ec5c6-
 SEED_SETTINGS = {
     'primary': '#047857', 'primaryDark': '#065f46', 'accent': '#f59e0b',
     'logo': DEFAULT_LOGO, 'favicon': DEFAULT_LOGO,
-    'heroImage': 'https://images.unsplash.com/photo-1613977257363-707ba9348227?w=1920&auto=format&fit=crop',
+    'heroImage': 'https://customer-assets-lqy194kg.emergentagent.net/job_sapawarga-enhanced/artifacts/5iv2s4na_Beranda%20Aplikasi%20SapaWargaDMR%231.png',
     'appName': 'WARGA RT DM RESIDENCE',
     'appTagline': 'GUYUB - RUKUN - SAUYUNAN',
     'headerTitle': 'WARGA RT DM RESIDENCE - GARUT',
