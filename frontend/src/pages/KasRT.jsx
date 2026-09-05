@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { PageHeader } from "./Pengumuman";
-import { PiggyBank, ArrowUpRight, ArrowDownRight, Plus, Edit3, Trash2, Search, FileDown, FileSpreadsheet, FileText, Settings2 } from "lucide-react";
+import { PiggyBank, ArrowUpRight, ArrowDownRight, Plus, Edit3, Trash2, Search, FileDown, FileSpreadsheet, FileText, Settings2, FileType, Upload } from "lucide-react";
 import { Card, CardContent } from "../components/ui/card";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -12,7 +12,7 @@ import { toast } from "sonner";
 import { kasAPI, kasChartAPI } from "../lib/api";
 import { useApp } from "../context/AppContext";
 import { getWIBParts } from "../components/WIBClock";
-import { exportToExcel, exportToPDF } from "../lib/exportUtils";
+import { exportToExcel, exportToPDF, exportToWord, importFromExcel } from "../lib/exportUtils";
 
 const formatIDR = (n) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n);
 const BULAN_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
@@ -207,7 +207,40 @@ const KasRT = () => {
         action={<div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={exportPDF} data-testid="kas-export-pdf-btn"><FileText className="h-4 w-4 mr-1" />PDF</Button>
           <Button variant="outline" onClick={exportExcel} data-testid="kas-export-excel-btn"><FileSpreadsheet className="h-4 w-4 mr-1" />Excel</Button>
+          <Button variant="outline" onClick={() => {
+            const rows = buildExportRows();
+            exportToWord({ filename: `kas-rt-${bulan}.doc`, title: `LAPORAN KAS RT — ${bulanLabel()}`,
+              headers: ["No", "Tanggal", "Kategori", "Uraian", "Debet", "Kredit", "Saldo"], rows });
+            toast.success("Word diunduh");
+          }} data-testid="kas-export-word-btn"><FileType className="h-4 w-4 mr-1" />Word</Button>
           <Button variant="outline" onClick={exportCSV} data-testid="kas-export-csv-btn"><FileDown className="h-4 w-4 mr-1" />CSV</Button>
+          {canEdit && <>
+            <input type="file" accept=".xlsx,.xls,.csv" id="kas-import" className="hidden" onChange={async (e) => {
+              const f = e.target.files?.[0]; if (!f) return;
+              try {
+                const rows = await importFromExcel(f);
+                if (!rows.length) { toast.error("File kosong"); return; }
+                if (!window.confirm(`Import ${rows.length} transaksi Kas?`)) return;
+                let ok = 0, fail = 0;
+                for (const r of rows) {
+                  const tanggal = String(r.tanggal || r.Tanggal || "").trim();
+                  const keterangan = String(r.keterangan || r.uraian || r.Keterangan || "").trim();
+                  const jumlah = parseInt(String(r.jumlah || r.Jumlah || r.nominal || 0).replace(/[^0-9]/g, ""), 10);
+                  const jenis = String(r.jenis || r.Jenis || "masuk").toLowerCase().trim();
+                  const kategori = String(r.kategori || r.Kategori || "Lainnya").trim();
+                  if (!tanggal || !keterangan || !jumlah) { fail++; continue; }
+                  try { await kasAPI.createTx({ tanggal, keterangan, jumlah, jenis: jenis === "keluar" ? "keluar" : "masuk", kategori }); ok++; }
+                  catch { fail++; }
+                }
+                toast.success(`Import selesai: ${ok} sukses, ${fail} gagal`);
+                load();
+              } catch (err) { toast.error(err.message || "File tidak valid"); }
+              e.target.value = "";
+            }} />
+            <Label htmlFor="kas-import" className="cursor-pointer" data-testid="kas-import-label">
+              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-sm font-semibold h-9"><Upload className="h-3.5 w-3.5" />Import</span>
+            </Label>
+          </>}
           {canEdit && <Button className="brand-btn" onClick={openNew} data-testid="kas-add-tx-btn"><Plus className="h-4 w-4 mr-1" />Tambah Transaksi</Button>}
         </div>}
       />

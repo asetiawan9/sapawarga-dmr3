@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { PageHeader } from "./Pengumuman";
-import { Users, Search, Home, Edit3, User, Mail, Phone, IdCard } from "lucide-react";
+import { Users, Search, Home, Edit3, User, Mail, Phone, IdCard, FileText, FileSpreadsheet, FileType, Upload } from "lucide-react";
 import { Card, CardContent } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { blokAPI, wargaInfoAPI } from "../lib/api";
 import { useApp } from "../context/AppContext";
 import { toast } from "sonner";
+import { exportToPDF, exportToExcel, exportToWord, importFromExcel } from "../lib/exportUtils";
 
 const emptyForm = { blok: "", nama: "", status_kepemilikan: "Pemilik", alamat: "", email: "", phone: "", ktp: "", kk: "", catatan: "" };
 
@@ -46,6 +47,8 @@ const DataWarga = () => {
     ...b,
     info: wargaByBlok[b.blok] || {},
   }));
+
+  const allBlokWithData = rows.map((r) => ({ blok: r.blok, ...r.info }));
 
   const filtered = rows.filter((r) => {
     const okQ = !q || r.blok.toLowerCase().includes(q.toLowerCase()) || (r.info?.nama || "").toLowerCase().includes(q.toLowerCase());
@@ -86,7 +89,62 @@ const DataWarga = () => {
 
   return (
     <div>
-      <PageHeader title="Data Warga" subtitle="Data pemilik/kontrak rumah per blok di DM Residence" icon={Users} />
+      <PageHeader title="Data Warga" subtitle="Data pemilik/kontrak rumah per blok di DM Residence" icon={Users}
+        action={<div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => {
+            const rows = allBlokWithData.map((b, i) => [i + 1, b.blok, b.nama || "-", b.status_kepemilikan || "-", b.phone || "-", b.email || "-", b.ktp || "-", b.catatan || "-"]);
+            exportToPDF({ filename: "data-warga.pdf", title: "DAFTAR DATA WARGA", orgName: "WARGA RT DM RESIDENCE",
+              headers: ["No", "Blok", "Nama", "Status", "HP/WA", "Email", "KTP", "Catatan"], rows,
+              summary: [["Total Blok", allBlokWithData.length], ["Terisi", allBlokWithData.filter(b => b.nama).length], ["Belum Terisi", allBlokWithData.filter(b => !b.nama).length]],
+              orientation: "landscape" });
+            toast.success("PDF diunduh");
+          }} data-testid="dw-export-pdf"><FileText className="h-4 w-4 mr-1" />PDF</Button>
+          <Button variant="outline" size="sm" onClick={() => {
+            const rows = allBlokWithData.map((b, i) => [i + 1, b.blok, b.nama, b.status_kepemilikan, b.phone, b.email, b.ktp, b.kk, b.alamat, b.catatan]);
+            exportToExcel({ filename: "data-warga.xlsx", sheetName: "Data Warga",
+              headers: ["No", "Blok", "Nama", "Status", "HP/WA", "Email", "KTP", "KK", "Alamat", "Catatan"], rows });
+            toast.success("Excel diunduh");
+          }} data-testid="dw-export-excel"><FileSpreadsheet className="h-4 w-4 mr-1" />Excel</Button>
+          <Button variant="outline" size="sm" onClick={() => {
+            const rows = allBlokWithData.map((b, i) => [i + 1, b.blok, b.nama || "-", b.status_kepemilikan || "-", b.phone || "-", b.email || "-"]);
+            exportToWord({ filename: "data-warga.doc", title: "DAFTAR DATA WARGA",
+              headers: ["No", "Blok", "Nama", "Status", "HP/WA", "Email"], rows });
+            toast.success("Word diunduh");
+          }} data-testid="dw-export-word"><FileType className="h-4 w-4 mr-1" />Word</Button>
+          {canEdit && <>
+            <input type="file" accept=".xlsx,.xls,.csv" id="dw-import" className="hidden" onChange={async (e) => {
+              const f = e.target.files?.[0]; if (!f) return;
+              try {
+                const rows = await importFromExcel(f);
+                if (!rows.length) { toast.error("File kosong"); return; }
+                if (!window.confirm(`Import ${rows.length} baris ke Data Warga? Data existing dengan blok yang sama akan di-update.`)) return;
+                let ok = 0, fail = 0;
+                for (const r of rows) {
+                  const blok = String(r.blok || r.Blok || r.BLOK || "").trim();
+                  if (!blok) { fail++; continue; }
+                  const doc = {
+                    blok, nama: String(r.nama || r.Nama || "").trim(),
+                    status_kepemilikan: String(r.status_kepemilikan || r.Status || "Pemilik").trim() || "Pemilik",
+                    phone: String(r.phone || r.HP || r.WA || r.telp || "").replace(/\s+/g, ""),
+                    email: String(r.email || r.Email || "").trim(),
+                    ktp: String(r.ktp || r.KTP || "").trim(),
+                    kk: String(r.kk || r.KK || "").trim(),
+                    alamat: String(r.alamat || r.Alamat || "").trim(),
+                    catatan: String(r.catatan || r.Catatan || "").trim(),
+                  };
+                  try { await wargaInfoAPI.upsert(doc); ok++; } catch { fail++; }
+                }
+                toast.success(`Import selesai: ${ok} sukses, ${fail} gagal`);
+                load();
+              } catch (err) { toast.error(err.message || "File tidak valid"); }
+              e.target.value = "";
+            }} />
+            <Label htmlFor="dw-import" className="cursor-pointer" data-testid="dw-import-label">
+              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-sm font-semibold h-8"><Upload className="h-3.5 w-3.5" />Import Excel</span>
+            </Label>
+          </>}
+        </div>}
+      />
 
       <div className="grid md:grid-cols-3 gap-4 mb-5">
         <Card className="border-emerald-100"><CardContent className="p-5"><div className="text-xs text-slate-500 font-semibold">TOTAL BLOK</div><div className="text-2xl font-extrabold text-slate-800 mt-1">{stats.total}</div></CardContent></Card>

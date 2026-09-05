@@ -43,6 +43,45 @@ export const exportToExcel = ({ filename, sheetName, headers, rows, summaryRows 
 };
 
 /**
+ * Export to Word (.doc via HTML — MS Word opens HTML natively)
+ * Simple approach that requires no additional npm packages.
+ */
+export const exportToWord = ({ filename, title, subtitle = "", orgName = "WARGA RT DM RESIDENCE", headers, rows, summary = [] }) => {
+  const summaryHtml = summary.length
+    ? `<table style="width:100%;margin-bottom:12px;border-collapse:collapse;">${summary.map(([k, v]) => `<tr><td style="padding:3px 8px;font-weight:bold;width:180px;">${k}</td><td style="padding:3px 8px;">${v}</td></tr>`).join("")}</table>`
+    : "";
+  const bodyHtml = `
+    <h2 style="text-align:center;margin:0;">${orgName}</h2>
+    <h3 style="text-align:center;margin:4px 0 12px 0;">${title}</h3>
+    ${subtitle ? `<p style="text-align:center;font-size:11px;color:#555;">${subtitle}</p>` : ""}
+    ${summaryHtml}
+    <table style="width:100%;border-collapse:collapse;font-size:11px;">
+      <thead><tr style="background:#047857;color:#fff;">${headers.map((h) => `<th style="border:1px solid #999;padding:4px 6px;">${h}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td style="border:1px solid #999;padding:3px 6px;">${c == null ? "" : String(c)}</td>`).join("")}</tr>`).join("")}</tbody>
+    </table>
+    <p style="margin-top:14px;font-size:9px;color:#888;">Dicetak: ${new Date().toLocaleString("id-ID")}</p>
+  `;
+  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${title}</title></head><body>${bodyHtml}</body></html>`;
+  const blob = new Blob(["\ufeff", html], { type: "application/msword" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+};
+
+/**
+ * Import from Excel/CSV file. Returns array of row objects keyed by column headers.
+ * Accepts a File object from <input type=file>.
+ */
+export const importFromExcel = async (file) => {
+  const XLSX = await import("xlsx");
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: "array" });
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  return XLSX.utils.sheet_to_json(sheet, { defval: "", raw: false });
+};
+
+/**
  * Export to PDF (landscape by default, using autoTable for the data grid)
  * @param {object} opts
  *   filename    string

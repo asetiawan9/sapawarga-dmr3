@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "./Pengumuman";
-import { Wallet, CheckCircle2, XCircle, Search, Edit3, RefreshCw, Trash2, FileSpreadsheet, FileText, Bell, Send, AlertCircle } from "lucide-react";
+import { Wallet, CheckCircle2, XCircle, Search, Edit3, RefreshCw, Trash2, FileSpreadsheet, FileText, Bell, Send, AlertCircle, FileType, Upload } from "lucide-react";
 import { Card, CardContent } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
@@ -12,7 +12,7 @@ import { toast } from "sonner";
 import { useApp } from "../context/AppContext";
 import { iuranAPI, kasAPI, reminderAPI } from "../lib/api";
 import { getWIBParts } from "../components/WIBClock";
-import { exportToExcel, exportToPDF } from "../lib/exportUtils";
+import { exportToExcel, exportToPDF, exportToWord, importFromExcel } from "../lib/exportUtils";
 
 const formatIDR = (n) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n);
 const BULAN_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
@@ -214,6 +214,43 @@ const Iuran = () => {
         action={<div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={exportPDF} data-testid="iuran-export-pdf-btn"><FileText className="h-4 w-4 mr-1" />PDF</Button>
           <Button variant="outline" onClick={exportExcel} data-testid="iuran-export-excel-btn"><FileSpreadsheet className="h-4 w-4 mr-1" />Excel</Button>
+          <Button variant="outline" onClick={() => {
+            const rows = buildRows();
+            exportToWord({ filename: `iuran-${bulan === "all" ? "semua" : bulan.replace(/\s+/g, "-").toLowerCase()}.doc`,
+              title: `LAPORAN IURAN WARGA — ${periodeLabel()}`,
+              headers: ["No", "Blok", "Bulan", "Nominal", "Status", "Metode", "Tanggal Bayar"], rows,
+              summary: [["Periode", periodeLabel()], ["Total Lunas", formatIDR(totalLunas)], ["Total Belum", formatIDR(totalBelum)]]
+            });
+            toast.success("Word diunduh");
+          }} data-testid="iuran-export-word-btn"><FileType className="h-4 w-4 mr-1" />Word</Button>
+          {canEdit && <>
+            <input type="file" accept=".xlsx,.xls,.csv" id="iuran-import" className="hidden" onChange={async (e) => {
+              const f = e.target.files?.[0]; if (!f) return;
+              try {
+                const rows = await importFromExcel(f);
+                if (!rows.length) { toast.error("File kosong"); return; }
+                if (!window.confirm(`Import ${rows.length} baris iuran? Match by blok+bulan, status akan di-update.`)) return;
+                let ok = 0, fail = 0;
+                const existing = await iuranAPI.list();
+                for (const r of rows) {
+                  const blok = String(r.blok || r.Blok || "").trim();
+                  const bulanRow = String(r.bulan || r.Bulan || "").trim();
+                  if (!blok || !bulanRow) { fail++; continue; }
+                  const status = String(r.status || r.Status || "").toLowerCase().trim() || "belum";
+                  const match = existing.find((it) => it.blok === blok && it.bulan === bulanRow);
+                  if (!match) { fail++; continue; }
+                  try { await iuranAPI.update(match.id, { status, tanggal: String(r.tanggal || "-"), metode: String(r.metode || "-") }); ok++; }
+                  catch { fail++; }
+                }
+                toast.success(`Import selesai: ${ok} sukses, ${fail} gagal`);
+                load();
+              } catch (err) { toast.error(err.message || "File tidak valid"); }
+              e.target.value = "";
+            }} />
+            <Label htmlFor="iuran-import" className="cursor-pointer" data-testid="iuran-import-label">
+              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-sm font-semibold h-9"><Upload className="h-3.5 w-3.5" />Import</span>
+            </Label>
+          </>}
           {(user.role === "admin" || user.role === "super_admin") && <>
             <Button variant="outline" onClick={checkDevice} data-testid="iuran-device-status-btn"><AlertCircle className="h-4 w-4 mr-1" />Status WA</Button>
             <Button variant="outline" onClick={sendBulkReminders} disabled={bulkBusy || bulan === "all"} data-testid="iuran-bulk-reminder-btn" className="border-emerald-300 text-emerald-800 hover:bg-emerald-50">
