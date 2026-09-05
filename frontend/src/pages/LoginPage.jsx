@@ -6,13 +6,26 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Card, CardContent } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
-import { Eye, EyeOff, Loader2, ArrowRight, PhoneCall, CreditCard, Wallet, ArrowUpRight, ArrowDownRight, AlertTriangle, Copy, LogIn, Shield, Sun, Moon, User as UserIcon, Radio, ExternalLink, Calendar } from "lucide-react";
+import { Eye, EyeOff, Loader2, ArrowRight, PhoneCall, CreditCard, Wallet, ArrowUpRight, ArrowDownRight, AlertTriangle, Copy, LogIn, Shield, Sun, Moon, User as UserIcon, Radio, ExternalLink, Calendar, Share2, TrendingUp, TrendingDown, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import WIBClock from "../components/WIBClock";
 import { publicAPI } from "../lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "../components/ui/dialog";
 
 const formatIDR = (n) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n || 0);
+
+const BULAN_ID = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const formatTanggal = (t) => {
+  if (!t) return "-";
+  const s = String(t);
+  // ISO YYYY-MM-DD
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${parseInt(m[3])} ${BULAN_ID[parseInt(m[2]) - 1]} ${m[1]}`;
+  // DD/MM/YYYY
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return `${parseInt(m[1])} ${BULAN_ID[parseInt(m[2]) - 1]} ${m[3]}`;
+  return s;
+};
 
 const LoginPage = () => {
   const { login, theme } = useApp();
@@ -139,6 +152,7 @@ const LoginPage = () => {
           <div className="mt-8 flex flex-wrap gap-3">
             <Button onClick={() => setLoginOpen(true)} className="bg-emerald-500 hover:bg-emerald-600 text-white font-semibold h-12 px-6 shadow-xl"><LogIn className="h-4 w-4 mr-2" />Masuk ke Akun</Button>
             <a href="#info" className="inline-flex items-center gap-2 rounded-md h-12 px-6 border border-white/40 text-white font-semibold hover:bg-white/10 transition">Lihat Info Warga <ArrowRight className="h-4 w-4" /></a>
+            <button onClick={() => nav("/bagikan-undangan")} className="inline-flex items-center gap-2 rounded-md h-12 px-6 bg-amber-400 hover:bg-amber-500 text-amber-950 font-bold shadow-xl transition" data-testid="landing-share-btn"><Share2 className="h-4 w-4" />Bagikan Undangan</button>
           </div>
         </div>
       </div>
@@ -182,14 +196,89 @@ const LoginPage = () => {
           </CardContent></Card>
         </div>
 
+        {/* KAS BULAN INI + RIWAYAT TRANSAKSI */}
+        <div className="grid lg:grid-cols-5 gap-4">
+          <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
+            <Card className="border-2 border-emerald-300 bg-gradient-to-br from-emerald-500 to-emerald-700 text-white overflow-hidden card-hover">
+              <CardContent className="p-5 relative">
+                <div className="absolute -right-6 -top-6 h-32 w-32 rounded-full bg-white/10" />
+                <div className="relative">
+                  <div className="flex items-center gap-2 mb-1">
+                    <div className="h-9 w-9 rounded-lg bg-white/20 grid place-items-center"><TrendingUp className="h-5 w-5 text-white" /></div>
+                    <div>
+                      <div className="text-[10px] uppercase tracking-widest font-bold text-emerald-100">Pemasukan Bulan Ini</div>
+                      <div className="text-[11px] font-semibold text-amber-200">{summary?.kas_bulan_ini?.bulan || summary?.bulan_now}</div>
+                    </div>
+                  </div>
+                  <div className="text-2xl md:text-3xl font-black tabular-nums mt-2" style={{ fontFamily: "Poppins, sans-serif" }} data-testid="kas-bulan-pemasukan">{formatIDR(summary?.kas_bulan_ini?.pemasukan)}</div>
+                  <div className="text-[11px] text-emerald-100 mt-1">Iuran K3/IPL + pemasukan lainnya</div>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="border-2 border-rose-300 bg-gradient-to-br from-rose-500 to-red-700 text-white overflow-hidden card-hover">
+              <CardContent className="p-5 relative">
+                <div className="absolute -right-6 -top-6 h-32 w-32 rounded-full bg-white/10" />
+                <div className="relative">
+                  <div className="flex items-center gap-2 mb-1">
+                    <div className="h-9 w-9 rounded-lg bg-white/20 grid place-items-center"><TrendingDown className="h-5 w-5 text-white" /></div>
+                    <div>
+                      <div className="text-[10px] uppercase tracking-widest font-bold text-rose-100">Pengeluaran Bulan Ini</div>
+                      <div className="text-[11px] font-semibold text-amber-200">{summary?.kas_bulan_ini?.bulan || summary?.bulan_now}</div>
+                    </div>
+                  </div>
+                  <div className="text-2xl md:text-3xl font-black tabular-nums mt-2" style={{ fontFamily: "Poppins, sans-serif" }} data-testid="kas-bulan-pengeluaran">{formatIDR(summary?.kas_bulan_ini?.pengeluaran)}</div>
+                  <div className="text-[11px] text-rose-100 mt-1">Operasional & belanja RT</div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+          <Card className="lg:col-span-3 border-slate-200 overflow-hidden">
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="h-9 w-9 rounded-lg bg-slate-100 grid place-items-center"><Calendar className="h-5 w-5 text-slate-700" /></div>
+                  <div>
+                    <h3 className="font-bold text-slate-800 text-base" style={{ fontFamily: "Poppins, sans-serif" }}>Riwayat Transaksi Terbaru</h3>
+                    <p className="text-[11px] text-slate-500">Update realtime dari Kas RT & Iuran Warga</p>
+                  </div>
+                </div>
+                <Badge variant="secondary" className="bg-emerald-100 text-emerald-800"><Radio className="h-3 w-3 mr-1 animate-pulse" />Live</Badge>
+              </div>
+              {summary?.kas_recent?.length ? (
+                <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto scrollbar-thin" data-testid="kas-recent-list">
+                  {summary.kas_recent.map((tx, i) => (
+                    <div key={i} className="flex items-center gap-3 py-2.5">
+                      <div className={`h-9 w-9 rounded-lg grid place-items-center shrink-0 ${tx.jenis === "masuk" ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
+                        {tx.jenis === "masuk" ? <ArrowUpRight className="h-4 w-4" /> : <ArrowDownRight className="h-4 w-4" />}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-semibold text-slate-800 truncate">{tx.uraian}</div>
+                        <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5 flex-wrap">
+                          <span className="font-mono">{formatTanggal(tx.tanggal)}</span>
+                          {tx.kategori && <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">{tx.kategori}</span>}
+                        </div>
+                      </div>
+                      <div className={`text-sm md:text-base font-black tabular-nums whitespace-nowrap ${tx.jenis === "masuk" ? "text-emerald-700" : "text-rose-700"}`} style={{ fontFamily: "Poppins, sans-serif" }}>
+                        {tx.jenis === "masuk" ? "+" : "−"} {formatIDR(tx.jumlah)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-center py-8 text-slate-400 text-sm italic">Belum ada transaksi tercatat</div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
         {/* Belum Bayar & Kontak Satpam */}
         <div className="grid lg:grid-cols-3 gap-4">
-          <Card className="lg:col-span-2 border-2 border-amber-200 bg-gradient-to-br from-amber-50 via-white to-rose-50 overflow-hidden">
-            <CardContent className="p-5">
-              <div className="flex items-start gap-4">
-                {/* Apologetic illustration (inline SVG, small size) */}
+          <Card className="lg:col-span-2 border-2 border-amber-300 bg-gradient-to-br from-amber-50 via-white to-rose-50 overflow-hidden shadow-lg">
+            <CardContent className="p-6">
+              <div className="flex items-start gap-4 mb-4">
+                {/* Apologetic illustration (inline SVG) */}
                 <div className="hidden sm:block shrink-0" aria-hidden="true">
-                  <svg viewBox="0 0 120 120" className="h-24 w-24">
+                  <svg viewBox="0 0 120 120" className="h-28 w-28">
                     <defs>
                       <linearGradient id="apoGrad" x1="0" x2="1" y1="0" y2="1">
                         <stop offset="0%" stopColor="#fef3c7" />
@@ -197,37 +286,52 @@ const LoginPage = () => {
                       </linearGradient>
                     </defs>
                     <circle cx="60" cy="60" r="55" fill="url(#apoGrad)" />
-                    {/* Bowing person */}
                     <circle cx="60" cy="42" r="12" fill="#fde68a" stroke="#f59e0b" strokeWidth="1.5" />
                     <path d="M60 54 Q45 62 42 82 L52 85 Q56 72 60 68 Q64 72 68 85 L78 82 Q75 62 60 54 Z" fill="#f59e0b" />
                     <ellipse cx="55" cy="41" rx="1.2" ry="1.8" fill="#78350f" />
                     <ellipse cx="65" cy="41" rx="1.2" ry="1.8" fill="#78350f" />
                     <path d="M55 47 Q60 50 65 47" fill="none" stroke="#78350f" strokeWidth="1.4" strokeLinecap="round" />
-                    {/* Prayer hands */}
                     <path d="M52 74 L60 66 L68 74 Z" fill="#fde68a" stroke="#f59e0b" strokeWidth="1.2" />
-                    {/* Sweat drop */}
                     <path d="M75 34 Q72 40 75 42 Q78 40 75 34" fill="#60a5fa" opacity="0.8" />
                     <text x="60" y="112" textAnchor="middle" fontSize="9" fill="#92400e" fontWeight="700" fontFamily="sans-serif">MOHON MAAF</text>
                   </svg>
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <AlertTriangle className="h-4 w-4 text-amber-600" />
-                    <h3 className="font-bold text-amber-900 text-base" style={{ fontFamily: "Poppins, sans-serif" }}>Blok Belum Bayar K3/IPL {summary?.bulan_now}</h3>
-                    <Badge className="bg-amber-500 text-white hover:bg-amber-500" data-testid="landing-belum-count">{summary?.belum_bayar_count || 0} / {summary?.total_blok || 78}</Badge>
+                    <AlertTriangle className="h-5 w-5 text-amber-600" />
+                    <h3 className="font-extrabold text-amber-900 text-lg md:text-xl" style={{ fontFamily: "Poppins, sans-serif" }}>Blok Belum Bayar K3/IPL</h3>
+                    <Badge className="bg-amber-500 text-white hover:bg-amber-500 text-xs" data-testid="landing-belum-count">{summary?.belum_bayar_count || 0} / {summary?.total_blok || 78} Blok</Badge>
                   </div>
-                  <p className="text-xs text-amber-800 italic mt-1">
+                  <div className="text-sm md:text-base font-bold text-amber-800 mt-1">{summary?.bulan_now}</div>
+                  <p className="text-xs md:text-sm text-amber-800 italic mt-2 leading-relaxed">
                     "Mohon maaf 🙏 diinformasikan blok berikut belum melunasi iuran bulan ini. Bila sudah bayar mohon abaikan pesan ini."
                   </p>
-                  {summary?.belum_bayar?.length ? (
-                    <div className="flex flex-wrap gap-1 mt-3 max-h-24 overflow-y-auto scrollbar-thin pr-1">
-                      {summary.belum_bayar.map((b) => (
-                        <span key={b} className="px-2 py-0.5 rounded-md bg-white text-rose-700 border border-rose-200 text-[11px] font-bold shadow-sm">{b}</span>
-                      ))}
-                    </div>
-                  ) : <div className="text-sm text-emerald-600 font-semibold mt-3">🎉 Alhamdulillah, semua blok sudah bayar bulan ini!</div>}
                 </div>
               </div>
+              {summary?.belum_bayar?.length ? (
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 gap-2 md:gap-3 max-h-[420px] overflow-y-auto scrollbar-thin pr-1" data-testid="belum-bayar-grid">
+                  {summary.belum_bayar.map((b) => (
+                    <div
+                      key={b}
+                      className="group relative aspect-square rounded-xl bg-white border-2 border-rose-200 shadow-sm hover:shadow-lg hover:border-rose-400 hover:-translate-y-0.5 transition-all p-2 flex flex-col items-center justify-center"
+                      data-testid={`belum-bayar-blok-${b}`}
+                    >
+                      <div className="absolute top-1.5 right-1.5">
+                        <div className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
+                      </div>
+                      <div className="text-[9px] uppercase tracking-wider font-bold text-rose-500/70 mb-0.5">Blok</div>
+                      <div className="text-lg md:text-xl lg:text-2xl font-black text-rose-700 tabular-nums leading-none" style={{ fontFamily: "Poppins, sans-serif" }}>{b}</div>
+                      <div className="mt-1 text-[9px] font-semibold text-rose-500 flex items-center gap-0.5"><AlertTriangle className="h-2.5 w-2.5" />Belum</div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-xl bg-emerald-50 border-2 border-emerald-200 p-6 text-center">
+                  <div className="text-4xl mb-2">🎉</div>
+                  <div className="text-base font-bold text-emerald-800">Alhamdulillah, semua blok sudah bayar bulan ini!</div>
+                  <div className="text-xs text-emerald-600 mt-1">Terima kasih atas kepatuhan seluruh warga DM Residence</div>
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -338,6 +442,27 @@ const LoginPage = () => {
             </CardContent>
           </Card>
         )}
+
+        {/* BAGIKAN UNDANGAN CTA */}
+        <Card className="border-2 border-amber-400 bg-gradient-to-br from-amber-400 via-amber-500 to-emerald-600 text-white overflow-hidden shadow-2xl card-hover">
+          <CardContent className="p-6 md:p-8 relative">
+            <div className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/10" />
+            <div className="absolute -left-10 -bottom-10 h-52 w-52 rounded-full bg-white/5" />
+            <div className="relative flex flex-col md:flex-row items-center gap-6">
+              <div className="h-20 w-20 md:h-24 md:w-24 rounded-3xl bg-white/95 grid place-items-center shrink-0 shadow-xl rotate-3">
+                <Share2 className="h-10 w-10 md:h-12 md:w-12 text-emerald-700" />
+              </div>
+              <div className="flex-1 text-center md:text-left">
+                <Badge className="bg-white/20 border border-white/40 text-white hover:bg-white/20 mb-2"><Sparkles className="h-3 w-3 mr-1" />Ajak Tetangga</Badge>
+                <h3 className="text-2xl md:text-3xl font-black leading-tight" style={{ fontFamily: "Poppins, sans-serif" }}>Bagikan Undangan Warga DM Residence</h3>
+                <p className="mt-2 text-sm md:text-base text-white/90 max-w-xl">Undang tetangga bergabung lewat WhatsApp, Telegram, atau QR code sekali tap. Cepat, mudah & elegan.</p>
+              </div>
+              <button onClick={() => nav("/bagikan-undangan")} className="shrink-0 h-14 px-6 md:px-8 rounded-2xl bg-white text-emerald-800 font-black text-base hover:bg-emerald-50 shadow-xl hover:scale-105 transition flex items-center gap-2" data-testid="landing-share-cta-btn">
+                <Share2 className="h-5 w-5" />Bagikan Sekarang <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
       {/* Footer */}

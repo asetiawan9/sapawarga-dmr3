@@ -5,7 +5,7 @@ import { MENU_ROLES } from "../mock/mock";
 import WIBClock from "../components/WIBClock";
 import {
   LayoutDashboard, Megaphone, Wallet, Users, AlertTriangle, CalendarDays, Image, FileText, Store,
-  PhoneCall, Settings, UserCog, LogOut, ChevronLeft, Menu, PiggyBank, Bell, ShieldCheck, Leaf
+  PhoneCall, Settings, UserCog, LogOut, ChevronLeft, Menu, PiggyBank, Bell, ShieldCheck, Leaf, Share2
 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Avatar, AvatarFallback } from "../components/ui/avatar";
@@ -26,6 +26,7 @@ const MENU = [
   { key: "surat", to: "/surat", label: "Surat Menyurat", icon: FileText },
   { key: "umkm", to: "/umkm", label: "UMKM Warga", icon: Store },
   { key: "kontak-darurat", to: "/kontak-darurat", label: "Kontak Darurat", icon: PhoneCall },
+  { key: "bagikan-undangan", to: "/bagikan-undangan", label: "Bagikan Undangan", icon: Share2 },
   { key: "user-management", to: "/user-management", label: "Kelola Pengguna", icon: UserCog, adminOnly: true },
   { key: "pengaturan", to: "/pengaturan", label: "Pengaturan", icon: Settings, adminOnly: true },
 ];

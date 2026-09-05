@@ -1,0 +1,25 @@
+{
+  "summary": "Iteration 8 testing focused on 3 new features: (1) /api/public/summary new fields kas_bulan_ini + kas_recent, (2) /bagikan-undangan public page with share buttons + QR, (3) LoginPage new sections (Kas Bulan Ini, Recent Tx, enlarged Belum Bayar grid, Share CTAs). All checks passed on both backend and frontend, including the critical 401 interceptor whitelist bug fix.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_sync_and_kas.py"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Clipboard copy fails in headless/insecure context and shows 'Gagal menyalin. Silakan copy manual.' toast — implementation already has graceful fallback, no action needed but worth documenting for user support.",
+    "QR image is externally dependent on api.qrserver.com (single point of failure). Consider fallback or client-side QR generation (e.g., qrcode.react) for offline/reliability."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "Not needed for this iteration (all tested features are public routes).",
+  "seed_data_creation": "None — used existing seeded data.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All 3 iteration-8 features verified working. Backend /api/public/summary returns kas_bulan_ini {pemasukan, pengeluaran, bulan='September 2026'} and kas_recent (8 items with tanggal/uraian/jenis/jumlah/kategori). Frontend /bagikan-undangan loads directly WITHOUT redirect (401 whitelist fix confirmed). All data-testids present: undangan-back-btn, undangan-home-btn, undangan-message-textarea (prefilled 708 chars, Diedit badge + Reset btn work), undangan-copy-message-btn, undangan-share-wa-btn/tg/fb/tw (URLs verified: wa.me/?text=, t.me/share/url?, facebook.com/sharer/sharer.php?u=, twitter.com/intent/tweet?text=), undangan-copy-link-btn, undangan-qr-img (api.qrserver.com src, naturalWidth=500), undangan-qr-download-btn, undangan-qr-copy-btn. LoginPage: kas-bulan-pemasukan, kas-bulan-pengeluaran (with 'September 2026' label), kas-recent-list (8 items with tanggal like '28 Agu 2026' + kategori chips), belum-bayar-grid (67 blok cards, sample belum-bayar-blok-A1b), landing-share-btn and landing-share-cta-btn both navigate to /bagikan-undangan correctly. Mobile viewport (390x844): no horizontal overflow, QR visible, share buttons stack in 2 cols.",
+  "rca of the issue": "N/A - no issues found."
+}

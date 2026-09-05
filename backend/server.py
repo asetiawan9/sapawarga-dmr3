@@ -753,6 +753,24 @@ async def public_summary():
     all_tx = await db.kas_tx.find().to_list(5000)
     masuk = sum(t.get('jumlah', 0) for t in all_tx if t.get('jenis') == 'masuk')
     keluar = sum(t.get('jumlah', 0) for t in all_tx if t.get('jenis') == 'keluar')
+    # Kas bulan berjalan (this month only) — supports both YYYY-MM-DD and DD/MM/YYYY tanggal formats
+    _yyyy_mm = f"{now.year}-{now.month:02d}"
+    _dd_mm_yy = f"/{now.month:02d}/{now.year}"
+    def _in_this_month(t):
+        tg = str(t.get('tanggal') or '')
+        return tg.startswith(_yyyy_mm) or (tg.endswith(_dd_mm_yy))
+    tx_this_month = [t for t in all_tx if _in_this_month(t)]
+    masuk_bulan = sum(t.get('jumlah', 0) for t in tx_this_month if t.get('jenis') == 'masuk')
+    keluar_bulan = sum(t.get('jumlah', 0) for t in tx_this_month if t.get('jenis') == 'keluar')
+    # Recent 8 transactions (sorted by tanggal desc)
+    all_tx_sorted = sorted(all_tx, key=lambda x: str(x.get('tanggal') or ''), reverse=True)
+    recent_tx = [{
+        'tanggal': t.get('tanggal'),
+        'uraian': t.get('keterangan') or t.get('uraian') or '-',
+        'jenis': t.get('jenis'),
+        'jumlah': t.get('jumlah', 0),
+        'kategori': t.get('kategori', ''),
+    } for t in all_tx_sorted[:8]]
     # Blok belum bayar: hybrid check — belum di iuran collection AND tidak ada pembayaran di kas
     import re as _re
     belum_iuran = await db.iuran.find({'bulan': bulan_now, 'status': 'belum'}).to_list(1000)
@@ -806,6 +824,8 @@ async def public_summary():
     s = await db.settings.find_one({'id': 'app'}) or {}
     return {
         'kas': {'pemasukan': masuk, 'pengeluaran': keluar, 'saldoAkhir': masuk - keluar},
+        'kas_bulan_ini': {'pemasukan': masuk_bulan, 'pengeluaran': keluar_bulan, 'bulan': bulan_now},
+        'kas_recent': recent_tx,
         'bulan_now': bulan_now,
         'belum_bayar': belum_bloks,
         'belum_bayar_count': len(belum_bloks),

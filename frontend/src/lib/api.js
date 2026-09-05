@@ -15,7 +15,10 @@ API.interceptors.response.use((r) => r, (err) => {
   if (err.response?.status === 401 && !err.config?.url?.includes("/auth/login")) {
     localStorage.removeItem("dmr_token");
     localStorage.removeItem("dmr_user");
-    if (window.location.pathname !== "/login") window.location.href = "/login";
+    // Don't force-redirect if we're on a public/unauth page (landing, share invite, oauth callback)
+    const PUBLIC_PATHS = ["/login", "/bagikan-undangan"];
+    const path = window.location.pathname;
+    if (!PUBLIC_PATHS.includes(path)) window.location.href = "/login";
   }
   return Promise.reject(err);
 });
