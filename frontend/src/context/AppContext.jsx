@@ -39,11 +39,19 @@ export const AppProvider = ({ children }) => {
       if (!el) { el = document.createElement("meta"); el.setAttribute(attr, key); document.head.appendChild(el); }
       el.setAttribute("content", val);
     };
-    const ogImg = theme.heroImage || theme.logo;
+    const origin = window.location.origin;
+    // OG image WAJIB absolute & ringan (<300KB) agar WhatsApp/Telegram menampilkan preview.
+    // Hero upload admin bisa berupa PNG 2MB+ atau path relatif /api/files/... → keduanya ditolak crawler.
+    const ogImg = `${origin}/og-image.jpg`;
     const desc = `Platform Digital Sapa Warga DM Residence Garut. ${theme.appTagline || ""}. Founder & Development by. Indra Arica, SE, MM`;
     setMeta("property", "og:title", `${theme.appName} — ${theme.appTagline}`);
     setMeta("property", "og:description", desc);
     setMeta("property", "og:image", ogImg);
+    setMeta("property", "og:image:secure_url", ogImg);
+    setMeta("property", "og:image:type", "image/jpeg");
+    setMeta("property", "og:image:width", "1200");
+    setMeta("property", "og:image:height", "630");
+    setMeta("property", "og:url", origin + window.location.pathname);
     setMeta("property", "og:site_name", theme.appName);
     setMeta("name", "twitter:title", `${theme.appName} — ${theme.appTagline}`);
     setMeta("name", "twitter:description", desc);
