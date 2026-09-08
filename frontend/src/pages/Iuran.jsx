@@ -99,10 +99,10 @@ const Iuran = () => {
   };
 
   const regenerate = async () => {
-    if (!window.confirm("Ini akan MENGHAPUS semua data iuran dan membuat ulang untuk Jan 2025 - Des 2026. Lanjutkan?")) return;
+    if (!window.confirm("Tambahkan data iuran yang belum ada (Jan 2025 - Des 2026)?\n\nCatatan: data iuran yang sudah tersimpan (termasuk yang berstatus LUNAS) TIDAK akan diubah/dihapus.")) return;
     try {
       const res = await iuranAPI.generate();
-      toast.success(`Berhasil generate ${res.count} data iuran`);
+      toast.success(`Berhasil: ${res.inserted} data ditambahkan, ${res.kept} data lama dipertahankan`);
       load();
     } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
   };

@@ -455,11 +455,10 @@ async def seed():
             logger.info(f'Settings extended with keys: {list(add.keys())}')
     if await db.pengumuman.count_documents({}) == 0:
         await db.pengumuman.insert_many([dict(x) for x in SEED_PENGUMUMAN])
-    if await db.iuran.count_documents({}) < 100:
-        # Regenerate from blok master (Jan 2025 - Dec 2026)
-        await db.iuran.delete_many({})
+    if await db.iuran.count_documents({}) == 0:
+        # First-time seed only (Jan 2025 - Dec 2026). NEVER wipe existing production data.
         await db.iuran.insert_many(build_iuran_records())
-        logger.info('Iuran records regenerated from BLOK_MASTER')
+        logger.info('Iuran records seeded from BLOK_MASTER (first-time)')
     if await db.blok.count_documents({}) == 0:
         await db.blok.insert_many([{**b, 'id': b['blok']} for b in BLOK_MASTER])
     if await db.jadwal_satpam.count_documents({}) == 0:
@@ -468,9 +467,8 @@ async def seed():
     if await db.satpam_personel.count_documents({}) == 0:
         await db.satpam_personel.insert_many([{**p, 'id': str(uuid.uuid4())} for p in SEED_SATPAM_PERSONEL])
         logger.info('Satpam personel seeded')
-    if await db.kas_tx.count_documents({}) < 20:
-        # Reseed with detailed Aug 2026 data
-        await db.kas_tx.delete_many({})
+    if await db.kas_tx.count_documents({}) == 0:
+        # First-time seed only. NEVER wipe existing financial history.
         docs = []
         for tx in SEED_KAS:
             d = dict(tx)
@@ -480,7 +478,7 @@ async def seed():
                 d['kategori'] = 'Lainnya'
             docs.append(d)
         await db.kas_tx.insert_many(docs)
-        logger.info(f'Kas transactions reseeded: {len(docs)}')
+        logger.info(f'Kas transactions seeded (first-time): {len(docs)}')
     if await db.laporan.count_documents({}) == 0:
         await db.laporan.insert_many([dict(x) for x in SEED_LAPORAN])
     if await db.kegiatan.count_documents({}) == 0:
@@ -1366,10 +1364,15 @@ async def delete_iuran(iid: str, user=Depends(require_roles('super_admin'))):
 
 @api.post('/iuran/generate')
 async def generate_iuran(user=Depends(require_roles('super_admin'))):
-    await db.iuran.delete_many({})
-    records = build_iuran_records()
-    await db.iuran.insert_many(records)
-    return {'ok': True, 'count': len(records)}
+    """Idempotent: hanya menambahkan kombinasi (blok, bulan) yang belum ada.
+    TIDAK menghapus record existing — pembayaran/status warga aman.
+    """
+    existing = await db.iuran.find({}, {'blok': 1, 'bulan': 1}).to_list(20000)
+    seen = {(e.get('blok'), e.get('bulan')) for e in existing}
+    to_insert = [r for r in build_iuran_records() if (r.get('blok'), r.get('bulan')) not in seen]
+    if to_insert:
+        await db.iuran.insert_many(to_insert)
+    return {'ok': True, 'inserted': len(to_insert), 'kept': len(existing), 'count': len(existing) + len(to_insert)}
 
 @api.get('/blok')
 async def list_blok():

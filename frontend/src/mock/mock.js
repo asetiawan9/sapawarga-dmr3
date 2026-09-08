@@ -95,7 +95,7 @@ export const MOCK_UMKM = [
 ];
 
 export const MENU_ROLES = {
-  super_admin: ["dashboard", "pengumuman", "iuran", "kas", "data-warga", "laporan", "kegiatan", "jadwal-satpam", "identitas-satpam", "layanan-lingkungan", "galeri", "surat", "umkm", "kontak-darurat", "bagikan-undangan", "user-management", "pengaturan"],
-  admin: ["dashboard", "pengumuman", "iuran", "kas", "data-warga", "laporan", "kegiatan", "jadwal-satpam", "identitas-satpam", "layanan-lingkungan", "galeri", "surat", "umkm", "kontak-darurat", "bagikan-undangan"],
-  warga: ["dashboard", "pengumuman", "iuran", "laporan", "kegiatan", "jadwal-satpam", "layanan-lingkungan", "galeri", "surat", "umkm", "kontak-darurat", "bagikan-undangan"],
+  super_admin: ["dashboard", "pengumuman", "iuran", "kas", "data-warga", "laporan", "kegiatan", "jadwal-satpam", "identitas-satpam", "layanan-lingkungan", "arsip-laporan", "galeri", "surat", "umkm", "kontak-darurat", "bagikan-undangan", "user-management", "pengaturan"],
+  admin: ["dashboard", "pengumuman", "iuran", "kas", "data-warga", "laporan", "kegiatan", "jadwal-satpam", "identitas-satpam", "layanan-lingkungan", "arsip-laporan", "galeri", "surat", "umkm", "kontak-darurat", "bagikan-undangan"],
+  warga: ["dashboard", "pengumuman", "iuran", "laporan", "kegiatan", "jadwal-satpam", "layanan-lingkungan", "arsip-laporan", "galeri", "surat", "umkm", "kontak-darurat", "bagikan-undangan"],
 };
