@@ -411,6 +411,47 @@ const LoginPage = () => {
           </CardContent>
         </Card>
 
+        {/* TUKANG TAMAN SEDANG BERTUGAS HARI INI */}
+        {summary?.tukang_taman_today?.length > 0 && (
+          <Card className="border-2 border-emerald-300 bg-gradient-to-br from-emerald-50 via-white to-lime-50">
+            <CardContent className="p-6">
+              <div className="flex items-center gap-2 mb-4">
+                <div className="h-10 w-10 rounded-lg bg-emerald-500 text-white grid place-items-center text-xl">🌿</div>
+                <div>
+                  <h3 className="font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Tukang Taman Sedang Bertugas Hari Ini</h3>
+                  <p className="text-xs text-slate-500">Lokasi & progress pembersihan lingkungan realtime</p>
+                </div>
+              </div>
+              <div className="grid md:grid-cols-2 gap-3" data-testid="tukang-taman-today-grid">
+                {summary.tukang_taman_today.map((t, i) => (
+                  <div key={i} className={`rounded-xl border-2 p-4 flex gap-4 shadow-sm ${t.is_lembur ? "bg-rose-50 border-rose-300" : "bg-white border-emerald-200"}`}>
+                    {t.foto_profil ? <img src={t.foto_profil} alt={t.nama} className="h-16 w-16 rounded-full object-cover ring-2 ring-emerald-300 shrink-0" /> : <div className="h-16 w-16 rounded-full bg-emerald-100 grid place-items-center shrink-0"><UserIcon className="h-8 w-8 text-emerald-500" /></div>}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <div className="font-bold text-slate-800 truncate">{t.nama}</div>
+                        <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 text-[10px]">Hari ke-{t.hari_ke}</Badge>
+                        {t.is_lembur && <Badge className="bg-rose-500 text-white hover:bg-rose-500 text-[10px]">LEMBUR</Badge>}
+                        {t.sudah_absen && <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100 text-[10px]">✓ Absen</Badge>}
+                      </div>
+                      <div className="text-sm font-bold text-emerald-800 mt-1">📍 {t.area}</div>
+                      <div className="text-xs text-slate-600 mt-0.5 line-clamp-2">{t.tugas}</div>
+                      <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
+                        <span>🕐 {t.jam}{t.jam_absen ? ` • Absen ${t.jam_absen}` : ""}</span>
+                        {t.kontak && <a href={`tel:${t.kontak.replace(/[^0-9]/g, "")}`} className="text-emerald-700 hover:underline font-mono">📞 {t.kontak}</a>}
+                      </div>
+                      {t.foto_bertugas?.length > 0 && (
+                        <div className="flex gap-1 mt-2 overflow-x-auto">
+                          {t.foto_bertugas.slice(0, 4).map((f, j) => <img key={j} src={f} alt="" className="h-14 w-14 rounded object-cover shrink-0 border-2 border-white shadow" />)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
         {/* AKTIVITAS PETUGAS LINGKUNGAN */}
         {summary?.petugas_layanan_recent?.length > 0 && (
           <Card className="border-slate-100">

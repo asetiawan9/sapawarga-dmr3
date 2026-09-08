@@ -156,13 +156,6 @@ def test_public_summary(token):
         assert isinstance(d, dict)
 
 
-def test_device_status(token):
-    with httpx.Client(timeout=30.0) as c:
-        r = c.get(f"{API}/reminder/device-status", headers=_hdr(token))
-        # Endpoint should respond 200 with status info; if missing return 404 (not 500)
-        assert r.status_code in (200, 404), r.text
-
-
 def test_iuran_list_ok(token):
     with httpx.Client(timeout=30.0) as c:
         r = c.get(f"{API}/iuran", headers=_hdr(token))

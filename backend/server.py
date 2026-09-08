@@ -12,7 +12,8 @@ from pathlib import Path
 import os, uuid, jwt, logging
 
 from seed_data import SEED_USERS, SEED_SETTINGS, SEED_PENGUMUMAN, SEED_KAS, SEED_LAPORAN, SEED_KEGIATAN, SEED_GALERI, SEED_KONTAK, SEED_SURAT, SEED_UMKM, BLOK_MASTER, build_iuran_records, SATPAM_GROUPS, build_jadwal_satpam, SEED_SATPAM_PERSONEL
-from fonnte import fonnte_send, normalize_id_phone, build_reminder_message, render_reminder_template, build_reminder_context, DEFAULT_REMINDER_TEMPLATE, now_utc
+def now_utc():
+    return datetime.now(timezone.utc)
 from storage import init_storage, put_object, get_object, guess_content_type, APP_NAME as STORAGE_APP_NAME
 import io
 
@@ -102,8 +103,8 @@ class SettingsIn(BaseModel):
     bankName: Optional[str] = None
     bankAccount: Optional[str] = None
     bankHolder: Optional[str] = None
-    reminderTemplate: Optional[str] = None
     saldoAwalKas: Optional[int] = None
+    upahHarianTukangTaman: Optional[int] = None
 
 class WargaInfoIn(BaseModel):
     blok: str
@@ -187,6 +188,36 @@ class AbsensiLayananIn(BaseModel):
     status: Literal['hadir', 'izin', 'tidak_hadir'] = 'hadir'
     foto: List[str] = []
     catatan: str = ''
+    jadwal_id: Optional[str] = None  # link to jadwal_taman entry (hari-N)
+
+class JadwalTamanIn(BaseModel):
+    petugas_id: str
+    hari_ke: int
+    tanggal: str  # YYYY-MM-DD
+    jam: str = '07:00'
+    area: str  # e.g. "Blok A, B, E"
+    tugas: str = ''
+    estimasi_hari: int = 1
+    is_lembur: bool = False
+    status: Literal['belum', 'berjalan', 'selesai'] = 'belum'
+    catatan: str = ''
+
+class JadwalTamanPatch(BaseModel):
+    hari_ke: Optional[int] = None
+    tanggal: Optional[str] = None
+    jam: Optional[str] = None
+    area: Optional[str] = None
+    tugas: Optional[str] = None
+    estimasi_hari: Optional[int] = None
+    is_lembur: Optional[bool] = None
+    status: Optional[Literal['belum', 'berjalan', 'selesai']] = None
+    catatan: Optional[str] = None
+
+class JadwalTamanGenerateIn(BaseModel):
+    petugas_id: str
+    tanggal_mulai: str  # YYYY-MM-DD
+    jam_default: str = '07:00'
+    replace_existing: bool = True
 
 class IuranIn(BaseModel):
     warga: str
@@ -205,14 +236,6 @@ class IuranPatch(BaseModel):
     bulan: Optional[str] = None
     warga: Optional[str] = None
     blok: Optional[str] = None
-
-class ReminderSendIn(BaseModel):
-    blok: str
-    bulan: str  # e.g. "Agustus 2026"
-
-class ReminderBulkIn(BaseModel):
-    bulan: str
-    force: bool = False  # if False, skip bloks already messaged this bulan
 
 class LaporanIn(BaseModel):
     title: str
@@ -454,11 +477,6 @@ async def seed():
         await db.surat.insert_many([dict(x) for x in SEED_SURAT])
     if await db.umkm.count_documents({}) == 0:
         await db.umkm.insert_many([dict(x) for x in SEED_UMKM])
-    # Unique index on reminder_sends: prevent double-sending per (blok, bulan)
-    try:
-        await db.reminder_sends.create_index([('blok', 1), ('bulan', 1)], unique=True)
-    except Exception as e:
-        logger.warning(f'reminder_sends index: {e}')
     logger.info('Seed check complete')
 
 # ---------- AUTH ----------
@@ -817,6 +835,35 @@ async def public_summary():
             'catatan': a.get('catatan', ''),
         })
 
+    # Tukang Taman sedang bertugas hari ini (based on jadwal_taman + petugas aktif jenis tukang_taman)
+    tukang_taman_today = []
+    jadwal_hari_ini = await db.jadwal_taman.find({'tanggal': tanggal_now}).to_list(50)
+    for j in jadwal_hari_ini:
+        p = p_map.get(j.get('petugas_id'))
+        if not p or p.get('jenis') != 'tukang_taman':
+            continue
+        # Cek absensi hari ini (foto & catatan)
+        absen_hari_ini = await db.absensi_layanan.find_one({
+            'petugas_id': j.get('petugas_id'),
+            'tanggal': tanggal_now,
+        })
+        tukang_taman_today.append({
+            'nama': p.get('nama', '-'),
+            'foto_profil': p.get('foto', ''),
+            'kontak': p.get('kontak', ''),
+            'hari_ke': j.get('hari_ke'),
+            'jam': j.get('jam'),
+            'area': j.get('area'),
+            'tugas': j.get('tugas'),
+            'estimasi_hari': j.get('estimasi_hari'),
+            'is_lembur': j.get('is_lembur', False),
+            'status': j.get('status', 'belum'),
+            'foto_bertugas': (absen_hari_ini or {}).get('foto', []),
+            'catatan_absen': (absen_hari_ini or {}).get('catatan', ''),
+            'jam_absen': (absen_hari_ini or {}).get('jam', ''),
+            'sudah_absen': bool(absen_hari_ini),
+        })
+
     # Kontak Pos Satpam: prefer live from kontak collection, fallback settings
     kontak_satpam = await db.kontak.find_one({'$or': [{'nama': {'$regex': 'Satpam', '$options': 'i'}}, {'kategori': {'$regex': 'Keamanan|Satpam', '$options': 'i'}}]})
     pos_satpam_live = (kontak_satpam or {}).get('nomor')
@@ -854,6 +901,7 @@ async def public_summary():
         'sponsors': sponsors_active_out,
         'kegiatan': kegiatan_out,
         'petugas_layanan_recent': petugas_out,
+        'tukang_taman_today': tukang_taman_today,
     }
 
 # ---------- WARGA INFO (per blok) ----------
@@ -982,7 +1030,126 @@ async def delete_absensi_layanan(aid: str, user=Depends(require_roles('admin', '
     await db.absensi_layanan.delete_one({'id': aid})
     return {'ok': True}
 
+# ---------- JADWAL TUKANG TAMAN (15 hari kerja rotasi) ----------
+# Template default berdasarkan permintaan warga:
+#   Hari 1-4  : Blok A, B, E           (4 hari)
+#   Hari 5-8  : Blok C, D, F           (4 hari)
+#   Hari 9-14 : Blok G, H, I, J        (6 hari)
+#   Hari 15+  : Blok K, L, Taman Depan (2-3 hari, kelebihan = lembur)
+JADWAL_TAMAN_TEMPLATE = [
+    {'hari_range': (1, 4), 'area': 'Blok A, B, E', 'tugas': 'Menyapu jalan, membersihkan taman & saluran air blok A, B, E', 'estimasi_hari': 4},
+    {'hari_range': (5, 8), 'area': 'Blok C, D, F', 'tugas': 'Menyapu jalan, membersihkan taman & saluran air blok C, D, F', 'estimasi_hari': 4},
+    {'hari_range': (9, 14), 'area': 'Blok G, H, I, J', 'tugas': 'Menyapu jalan, memangkas rumput & membersihkan taman blok G, H, I, J', 'estimasi_hari': 6},
+    {'hari_range': (15, 17), 'area': 'Blok K, L, Taman Depan', 'tugas': 'Membersihkan taman depan & merapikan tanaman blok K, L', 'estimasi_hari': 3},
+]
+
+def _template_for_hari(hari_ke: int) -> dict:
+    for t in JADWAL_TAMAN_TEMPLATE:
+        lo, hi = t['hari_range']
+        if lo <= hari_ke <= hi:
+            return {'area': t['area'], 'tugas': t['tugas'], 'estimasi_hari': t['estimasi_hari']}
+    # Fallback if extending beyond 17
+    return {'area': 'Blok K, L, Taman Depan', 'tugas': 'Melanjutkan pekerjaan area sebelumnya', 'estimasi_hari': 3}
+
+@api.get('/jadwal-taman')
+async def list_jadwal_taman(petugas_id: Optional[str] = None):
+    q = {'petugas_id': petugas_id} if petugas_id else {}
+    rows = await db.jadwal_taman.find(q).sort('hari_ke', 1).to_list(500)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/jadwal-taman/generate')
+async def generate_jadwal_taman(data: JadwalTamanGenerateIn, user=Depends(require_roles('admin', 'super_admin'))):
+    """Auto-generate 15 hari kerja untuk seorang tukang taman berdasarkan template.
+    - `tanggal_mulai` = tanggal Hari-1 (YYYY-MM-DD).
+    - Hari-15+ akan otomatis ditandai `is_lembur=True` bila estimasi total > 15.
+    - Kalau `replace_existing=True`, jadwal lama untuk petugas ini dihapus dulu."""
+    from datetime import datetime as _dt, timedelta as _td
+    petugas = await db.petugas_layanan.find_one({'id': data.petugas_id})
+    if not petugas:
+        raise HTTPException(404, 'Petugas tidak ditemukan')
+    if petugas.get('jenis') != 'tukang_taman':
+        raise HTTPException(400, 'Hanya berlaku untuk petugas jenis tukang_taman')
+    try:
+        start = _dt.strptime(data.tanggal_mulai, '%Y-%m-%d').date()
+    except ValueError:
+        raise HTTPException(400, 'Format tanggal_mulai harus YYYY-MM-DD')
+    if data.replace_existing:
+        await db.jadwal_taman.delete_many({'petugas_id': data.petugas_id})
+    # Total durasi = jumlah estimasi_hari semua kelompok (dari template)
+    total_days = sum(t['estimasi_hari'] for t in JADWAL_TAMAN_TEMPLATE)
+    docs = []
+    for hari_ke in range(1, total_days + 1):
+        tpl = _template_for_hari(hari_ke)
+        tgl = start + _td(days=hari_ke - 1)
+        docs.append({
+            'id': str(uuid.uuid4()),
+            'petugas_id': data.petugas_id,
+            'hari_ke': hari_ke,
+            'tanggal': tgl.strftime('%Y-%m-%d'),
+            'jam': data.jam_default,
+            'area': tpl['area'],
+            'tugas': tpl['tugas'],
+            'estimasi_hari': tpl['estimasi_hari'],
+            'is_lembur': hari_ke > 15,
+            'status': 'belum',
+            'catatan': '',
+            'created_at': now_utc().isoformat(),
+        })
+    if docs:
+        await db.jadwal_taman.insert_many(docs)
+    return {'ok': True, 'count': len(docs), 'jadwal': [_clean(dict(d)) for d in docs]}
+
+@api.put('/jadwal-taman/{jid}')
+async def update_jadwal_taman(jid: str, data: JadwalTamanPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    if not patch:
+        raise HTTPException(400, 'No changes')
+    r = await db.jadwal_taman.update_one({'id': jid}, {'$set': patch})
+    if r.matched_count == 0:
+        raise HTTPException(404, 'Not found')
+    return _clean(dict(await db.jadwal_taman.find_one({'id': jid})))
+
+@api.delete('/jadwal-taman/{jid}')
+async def delete_jadwal_taman(jid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    await db.jadwal_taman.delete_one({'id': jid})
+    # Also unlink any absensi that referenced this jadwal
+    await db.absensi_layanan.update_many({'jadwal_id': jid}, {'$unset': {'jadwal_id': ''}})
     return {'ok': True}
+
+@api.delete('/jadwal-taman/petugas/{petugas_id}')
+async def clear_jadwal_taman(petugas_id: str, user=Depends(require_roles('admin', 'super_admin'))):
+    r = await db.jadwal_taman.delete_many({'petugas_id': petugas_id})
+    return {'ok': True, 'deleted': r.deleted_count}
+
+@api.get('/jadwal-taman/rekap/{petugas_id}')
+async def rekap_jadwal_taman(petugas_id: str, user=Depends(get_current_user)):
+    """Ringkasan upah tukang taman: hari kerja normal, lembur, dan total upah harian.
+    Basis upah diambil dari settings.upahHarianTukangTaman (default 60000).
+    Yang dihitung upahnya adalah entri dengan status='selesai'."""
+    rows = await db.jadwal_taman.find({'petugas_id': petugas_id}).sort('hari_ke', 1).to_list(500)
+    s = await db.settings.find_one({'id': 'app'}) or {}
+    upah_harian = int(s.get('upahHarianTukangTaman') or 60000)
+    total_hari = len(rows)
+    hari_normal = sum(1 for r in rows if not r.get('is_lembur'))
+    hari_lembur = sum(1 for r in rows if r.get('is_lembur'))
+    hari_selesai = sum(1 for r in rows if r.get('status') == 'selesai')
+    hari_selesai_normal = sum(1 for r in rows if r.get('status') == 'selesai' and not r.get('is_lembur'))
+    hari_selesai_lembur = sum(1 for r in rows if r.get('status') == 'selesai' and r.get('is_lembur'))
+    upah_normal = hari_selesai_normal * upah_harian
+    upah_lembur = hari_selesai_lembur * upah_harian  # tarif sama, ditandai lembur
+    return {
+        'petugas_id': petugas_id,
+        'upah_harian': upah_harian,
+        'total_hari': total_hari,
+        'hari_normal': hari_normal,
+        'hari_lembur': hari_lembur,
+        'hari_selesai': hari_selesai,
+        'hari_selesai_normal': hari_selesai_normal,
+        'hari_selesai_lembur': hari_selesai_lembur,
+        'upah_normal': upah_normal,
+        'upah_lembur': upah_lembur,
+        'upah_total': upah_normal + upah_lembur,
+    }
 
 # ---------- IURAN ----------
 @api.get('/iuran')
@@ -1024,178 +1191,6 @@ async def generate_iuran(user=Depends(require_roles('super_admin'))):
     records = build_iuran_records()
     await db.iuran.insert_many(records)
     return {'ok': True, 'count': len(records)}
-
-# ---------- REMINDER IURAN (Fonnte WhatsApp) ----------
-async def _send_iuran_reminder(blok: str, bulan: str, actor: str = 'system', force: bool = False) -> dict:
-    """Send WA reminder for one blok+bulan. Idempotent per (blok, bulan) unless force=True.
-    Returns {'ok': bool, 'blok', 'bulan', 'phone'?, 'error'?, 'already_sent'?, 'raw'?}
-    """
-    # Skip if already lunas
-    iuran = await db.iuran.find_one({'blok': blok, 'bulan': bulan})
-    if not iuran:
-        return {'ok': False, 'blok': blok, 'bulan': bulan, 'error': 'iuran record not found'}
-    if iuran.get('status') == 'lunas':
-        return {'ok': False, 'blok': blok, 'bulan': bulan, 'error': 'sudah lunas, tidak perlu reminder'}
-
-    # Idempotency: skip if already sent successfully this bulan (unless force)
-    if not force:
-        existing = await db.reminder_sends.find_one({'blok': blok, 'bulan': bulan, 'status': 'sent'})
-        if existing:
-            return {'ok': False, 'blok': blok, 'bulan': bulan, 'error': 'reminder sudah pernah dikirim bulan ini', 'already_sent': True}
-
-    # Get phone from warga_info
-    winfo = await db.warga_info.find_one({'blok': blok})
-    phone_raw = (winfo or {}).get('phone', '').strip()
-    if not phone_raw:
-        return {'ok': False, 'blok': blok, 'bulan': bulan, 'error': 'nomor WhatsApp warga belum diisi di Data Warga'}
-    try:
-        phone = normalize_id_phone(phone_raw)
-    except ValueError as e:
-        return {'ok': False, 'blok': blok, 'bulan': bulan, 'error': str(e)}
-
-    # Compose message using app settings + custom template
-    s = await db.settings.find_one({'id': 'app'}) or {}
-    app_name = s.get('appName') or 'WARGA RT DM RESIDENCE'
-    ctx = build_reminder_context(
-        app_name=app_name,
-        blok=blok,
-        bulan=bulan,
-        jumlah=int(iuran.get('jumlah', 0)),
-        nama=(winfo or {}).get('nama', ''),
-        bank_name=s.get('bankName', ''),
-        bank_account=s.get('bankAccount', ''),
-        bank_holder=s.get('bankHolder', ''),
-    )
-    template = s.get('reminderTemplate') or DEFAULT_REMINDER_TEMPLATE
-    msg = render_reminder_template(template, ctx)
-
-    # Send via Fonnte (or dry-run)
-    result = await fonnte_send(phone, msg)
-
-    # Log to reminder_sends
-    record = {
-        'id': str(uuid.uuid4()),
-        'blok': blok,
-        'bulan': bulan,
-        'phone': phone,
-        'status': 'sent' if result['ok'] else 'failed',
-        'error': result.get('error'),
-        'raw': result.get('raw'),
-        'actor': actor,
-        'created_at': now_utc().isoformat(),
-    }
-    try:
-        # If a prior record exists, upsert (force=True path or retry after failure)
-        await db.reminder_sends.update_one(
-            {'blok': blok, 'bulan': bulan},
-            {'$set': record},
-            upsert=True,
-        )
-    except Exception as e:
-        logger.warning(f'reminder_sends log write failed: {e}')
-
-    out = {'ok': result['ok'], 'blok': blok, 'bulan': bulan, 'phone': phone}
-    if not result['ok']:
-        out['error'] = result.get('error')
-    return out
-
-
-@api.post('/iuran/reminder/send')
-async def send_reminder(data: ReminderSendIn, user=Depends(require_roles('admin', 'super_admin'))):
-    return await _send_iuran_reminder(data.blok, data.bulan, actor=user.get('email', 'admin'), force=True)
-
-
-@api.post('/iuran/reminder/bulk')
-async def send_reminder_bulk(data: ReminderBulkIn, user=Depends(require_roles('admin', 'super_admin'))):
-    """Send reminder to ALL blok with status 'belum' for the given bulan."""
-    belum = await db.iuran.find({'bulan': data.bulan, 'status': 'belum'}).to_list(500)
-    sent, skipped, failed = [], [], []
-    for row in belum:
-        blok = row.get('blok')
-        r = await _send_iuran_reminder(blok, data.bulan, actor=user.get('email', 'admin'), force=data.force)
-        if r['ok']:
-            sent.append(blok)
-        elif r.get('already_sent'):
-            skipped.append({'blok': blok, 'reason': 'already sent'})
-        else:
-            failed.append({'blok': blok, 'reason': r.get('error')})
-    return {'ok': True, 'bulan': data.bulan, 'total': len(belum), 'sent': sent, 'skipped': skipped, 'failed': failed}
-
-
-@api.get('/iuran/reminder/history')
-async def reminder_history(bulan: Optional[str] = None, user=Depends(require_roles('admin', 'super_admin'))):
-    q = {}
-    if bulan:
-        q['bulan'] = bulan
-    rows = await db.reminder_sends.find(q).sort('created_at', -1).to_list(1000)
-    return [_clean(dict(r)) for r in rows]
-
-@api.get('/iuran/reminder/device-status')
-async def reminder_device_status(user=Depends(require_roles('admin', 'super_admin'))):
-    """Cek status device Fonnte (connected/disconnect, quota, expired)."""
-    import httpx as _httpx
-    token = os.environ.get('FONNTE_TOKEN', '')
-    if not token:
-        return {'ok': False, 'error': 'FONNTE_TOKEN belum diset di .env'}
-    try:
-        async with _httpx.AsyncClient(timeout=_httpx.Timeout(10.0)) as http:
-            r = await http.post('https://api.fonnte.com/device', headers={'Authorization': token})
-        d = r.json()
-        if d.get('status') is not True:
-            return {'ok': False, 'error': d.get('reason', 'unknown'), 'raw': d}
-        return {
-            'ok': True,
-            'device': d.get('device'),
-            'name': d.get('name'),
-            'device_status': d.get('device_status'),
-            'connected': d.get('device_status') == 'connect',
-            'quota': d.get('quota'),
-            'messages': d.get('messages'),
-            'package': d.get('package'),
-            'expired': d.get('expired'),
-            'dry_run': os.environ.get('FONNTE_DRY_RUN', 'false').lower() == 'true',
-        }
-    except Exception as e:
-        return {'ok': False, 'error': str(e)}
-
-class ReminderTemplatePreviewIn(BaseModel):
-    template: str
-    blok: str = 'A5'
-    bulan: str = 'Agustus 2026'
-    jumlah: int = 150000
-    nama: str = 'Warga'
-
-REMINDER_PLACEHOLDERS = [
-    {'key': 'appName', 'label': 'Nama Aplikasi', 'example': 'WARGA RT DM RESIDENCE'},
-    {'key': 'blok', 'label': 'Kode Blok', 'example': 'A5'},
-    {'key': 'bulan', 'label': 'Periode Bulan', 'example': 'Agustus 2026'},
-    {'key': 'jumlah', 'label': 'Nominal (terformat)', 'example': 'Rp 150.000'},
-    {'key': 'jumlahAngka', 'label': 'Nominal (angka)', 'example': '150000'},
-    {'key': 'nama', 'label': 'Nama Warga', 'example': 'Bpk. Budi'},
-    {'key': 'bankName', 'label': 'Nama Bank', 'example': 'Bank Syariah Indonesia (BSI)'},
-    {'key': 'bankAccount', 'label': 'No. Rekening', 'example': '7090123456'},
-    {'key': 'bankHolder', 'label': 'Atas Nama Rek.', 'example': 'Warga RT DMR'},
-]
-
-@api.get('/iuran/reminder/template')
-async def get_reminder_template(user=Depends(require_roles('admin', 'super_admin'))):
-    s = await db.settings.find_one({'id': 'app'}) or {}
-    return {
-        'template': s.get('reminderTemplate') or DEFAULT_REMINDER_TEMPLATE,
-        'default': DEFAULT_REMINDER_TEMPLATE,
-        'placeholders': REMINDER_PLACEHOLDERS,
-        'is_custom': bool(s.get('reminderTemplate')),
-    }
-
-@api.post('/iuran/reminder/template/preview')
-async def preview_reminder_template(data: ReminderTemplatePreviewIn, user=Depends(require_roles('admin', 'super_admin'))):
-    s = await db.settings.find_one({'id': 'app'}) or {}
-    ctx = build_reminder_context(
-        app_name=s.get('appName') or 'WARGA RT DM RESIDENCE',
-        blok=data.blok, bulan=data.bulan, jumlah=data.jumlah, nama=data.nama,
-        bank_name=s.get('bankName', ''), bank_account=s.get('bankAccount', ''), bank_holder=s.get('bankHolder', ''),
-    )
-    return {'preview': render_reminder_template(data.template, ctx)}
 
 @api.get('/blok')
 async def list_blok():
@@ -1578,53 +1573,16 @@ async def regenerate_jadwal_satpam(user=Depends(require_roles('super_admin'))):
     await db.jadwal_satpam.insert_many(records)
     return {'ok': True, 'count': len(records)}
 
-# ---------- SCHEDULER: Auto-send reminder Iuran 1-10 setiap bulan ----------
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
-
+# ---------- APP STARTUP / SHUTDOWN ----------
 BULAN_ID_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
-_scheduler: Optional[AsyncIOScheduler] = None
-
-async def _cron_send_reminders():
-    """Runs daily 09:00 WIB on day-of-month 1-10. Sends reminders to all 'belum' bloks for current month."""
-    try:
-        import pytz
-        wib = pytz.timezone('Asia/Jakarta')
-        now = datetime.now(wib)
-    except Exception:
-        now = datetime.utcnow()
-    bulan = f'{BULAN_ID_NAMES[now.month - 1]} {now.year}'
-    belum = await db.iuran.find({'bulan': bulan, 'status': 'belum'}).to_list(500)
-    logger.info(f'[cron] Auto-reminder run for {bulan}: {len(belum)} blok belum bayar')
-    for row in belum:
-        r = await _send_iuran_reminder(row.get('blok'), bulan, actor='scheduler', force=False)
-        # Small delay to avoid Fonnte burst throttling
-        import asyncio as _a
-        await _a.sleep(1.5)
-        if not r['ok'] and not r.get('already_sent'):
-            logger.info(f'[cron] skip {row.get("blok")}: {r.get("error")}')
 
 @app.on_event('startup')
-async def start_scheduler():
-    global _scheduler
-    if _scheduler is not None:
-        return
+async def on_startup():
     # Initialize object storage (survives re-publish)
     try:
         init_storage()
     except Exception as e:
         logger.error(f'Object storage init failed: {e}')
-    _scheduler = AsyncIOScheduler(timezone='Asia/Jakarta')
-    _scheduler.add_job(
-        _cron_send_reminders,
-        'cron',
-        day='1-10',
-        hour=9,
-        minute=0,
-        id='auto_reminder_iuran',
-        replace_existing=True,
-    )
-    _scheduler.start()
-    logger.info('APScheduler started: auto-reminder daily 09:00 WIB, day 1-10')
 
 app.include_router(api)
 _cors_kwargs = dict(
@@ -1640,8 +1598,4 @@ else:
 
 @app.on_event('shutdown')
 async def shutdown():
-    global _scheduler
-    if _scheduler is not None:
-        try: _scheduler.shutdown(wait=False)
-        except Exception: pass
     client.close()

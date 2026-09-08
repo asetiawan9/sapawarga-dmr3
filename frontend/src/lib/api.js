@@ -64,12 +64,15 @@ export const iuranAPI = {
   syncFromKas: () => API.post("/iuran/sync-from-kas").then((r) => r.data),
 };
 export const reminderAPI = {
-  send: (blok, bulan) => API.post("/iuran/reminder/send", { blok, bulan }).then((r) => r.data),
-  bulk: (bulan, force = false) => API.post("/iuran/reminder/bulk", { bulan, force }).then((r) => r.data),
-  history: (bulan) => API.get("/iuran/reminder/history", { params: bulan ? { bulan } : {} }).then((r) => r.data),
-  deviceStatus: () => API.get("/iuran/reminder/device-status").then((r) => r.data),
-  getTemplate: () => API.get("/iuran/reminder/template").then((r) => r.data),
-  previewTemplate: (data) => API.post("/iuran/reminder/template/preview", data).then((r) => r.data),
+  // WA reminder feature dihapus - stub kosong untuk backward compat
+};
+export const jadwalTamanAPI = {
+  list: (petugas_id) => API.get("/jadwal-taman", { params: petugas_id ? { petugas_id } : {} }).then((r) => r.data),
+  generate: (data) => API.post("/jadwal-taman/generate", data).then((r) => r.data),
+  update: (id, data) => API.put(`/jadwal-taman/${id}`, data).then((r) => r.data),
+  remove: (id) => API.delete(`/jadwal-taman/${id}`).then((r) => r.data),
+  clear: (petugas_id) => API.delete(`/jadwal-taman/petugas/${petugas_id}`).then((r) => r.data),
+  rekap: (petugas_id) => API.get(`/jadwal-taman/rekap/${petugas_id}`).then((r) => r.data),
 };
 export const blokAPI = { list: () => API.get("/blok").then((r) => r.data) };
 export const kasAPI = {

@@ -188,12 +188,6 @@ class TestPublicRegression:
         r = requests.get(f'{API}/kas')
         assert r.status_code < 500, r.text
 
-    def test_reminder_device_status_authenticated(self):
-        s = requests.Session()
-        s.post(f'{API}/auth/login', json={'email': ADMIN_EMAIL, 'password': ADMIN_PASSWORD})
-        r = s.get(f'{API}/iuran/reminder/device-status')
-        assert r.status_code == 200, r.text
-
     def test_iuran_authenticated(self):
         s = requests.Session()
         s.post(f'{API}/auth/login', json={'email': ADMIN_EMAIL, 'password': ADMIN_PASSWORD})

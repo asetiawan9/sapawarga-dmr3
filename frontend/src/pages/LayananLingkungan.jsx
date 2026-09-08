@@ -11,11 +11,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Badge } from "../components/ui/badge";
 import { toast } from "sonner";
-import { petugasLayananAPI, absensiLayananAPI, API } from "../lib/api";
+import { petugasLayananAPI, absensiLayananAPI, jadwalTamanAPI, API } from "../lib/api";
 import { useApp } from "../context/AppContext";
+import JadwalTaman from "./JadwalTaman";
 
 const emptyPetugas = { nama: "", jenis: "tukang_taman", kontak: "", foto: "", jadwal: "", catatan: "", active: true };
-const emptyAbsen = { petugas_id: "", tanggal: new Date().toISOString().slice(0, 10), jam: "", status: "hadir", foto: [], catatan: "" };
+const emptyAbsen = { petugas_id: "", tanggal: new Date().toISOString().slice(0, 10), jam: "", status: "hadir", foto: [], catatan: "", jadwal_id: "" };
 
 const LayananLingkungan = () => {
   const { user } = useApp();
@@ -23,6 +24,7 @@ const LayananLingkungan = () => {
   const [jenis, setJenis] = useState("tukang_taman");
   const [petugas, setPetugas] = useState([]);
   const [absensi, setAbsensi] = useState([]);
+  const [jadwalTamanByPetugas, setJadwalTamanByPetugas] = useState({});
   const [pOpen, setPOpen] = useState(false);
   const [pForm, setPForm] = useState(emptyPetugas);
   const [pEditing, setPEditing] = useState(null);
@@ -31,7 +33,19 @@ const LayananLingkungan = () => {
   const [uploading, setUploading] = useState(false);
 
   const load = () => {
-    petugasLayananAPI.list(jenis).then(setPetugas).catch(() => {});
+    petugasLayananAPI.list(jenis).then(async (list) => {
+      setPetugas(list);
+      // Preload jadwal for each tukang taman (for absensi linking)
+      if (jenis === "tukang_taman") {
+        const map = {};
+        for (const p of list) {
+          try { map[p.id] = await jadwalTamanAPI.list(p.id); } catch { map[p.id] = []; }
+        }
+        setJadwalTamanByPetugas(map);
+      } else {
+        setJadwalTamanByPetugas({});
+      }
+    }).catch(() => {});
     absensiLayananAPI.list({ jenis, limit: 100 }).then(setAbsensi).catch(() => {});
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [jenis]);
@@ -55,6 +69,11 @@ const LayananLingkungan = () => {
     if (!aForm.petugas_id || !aForm.tanggal) { toast.error("Pilih petugas & tanggal"); return; }
     try {
       await absensiLayananAPI.create(aForm);
+      // Kalau absen dikaitkan ke hari jadwal & status hadir → tandai jadwal jadi selesai
+      if (aForm.jadwal_id && aForm.status === "hadir") {
+        try { await jadwalTamanAPI.update(aForm.jadwal_id, { status: "selesai" }); }
+        catch { /* soft-fail */ }
+      }
       toast.success("Absen tersimpan");
       setAOpen(false); setAForm({ ...emptyAbsen });
       load();
@@ -125,6 +144,11 @@ const LayananLingkungan = () => {
               </div>
             </CardContent></Card>
 
+            {/* Jadwal 15 Hari (hanya untuk Tukang Taman) */}
+            {j === "tukang_taman" && petugas.map((p) => (
+              <JadwalTaman key={`jt-${p.id}`} petugas={p} canEdit={canEdit} onReloadPetugas={load} />
+            ))}
+
             {/* Absensi */}
             <Card><CardContent className="p-5">
               <div className="flex items-center justify-between mb-4">
@@ -192,11 +216,31 @@ const LayananLingkungan = () => {
           <DialogHeader><DialogTitle>Catat Absensi</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div><Label>Petugas *</Label>
-              <Select value={aForm.petugas_id} onValueChange={(v) => setAForm({ ...aForm, petugas_id: v })}>
+              <Select value={aForm.petugas_id} onValueChange={(v) => setAForm({ ...aForm, petugas_id: v, jadwal_id: "" })}>
                 <SelectTrigger><SelectValue placeholder="Pilih petugas..." /></SelectTrigger>
                 <SelectContent>{petugas.map((p) => <SelectItem key={p.id} value={p.id}>{p.nama}</SelectItem>)}</SelectContent>
               </Select>
             </div>
+            {/* Link ke hari jadwal (khusus tukang taman) */}
+            {jenis === "tukang_taman" && aForm.petugas_id && (jadwalTamanByPetugas[aForm.petugas_id]?.length > 0) && (
+              <div><Label>Absen untuk Hari Ke- (opsional)</Label>
+                <Select value={aForm.jadwal_id || "none"} onValueChange={(v) => {
+                  const jd = jadwalTamanByPetugas[aForm.petugas_id]?.find((x) => x.id === v);
+                  setAForm({ ...aForm, jadwal_id: v === "none" ? "" : v, tanggal: jd?.tanggal || aForm.tanggal, jam: jd?.jam || aForm.jam });
+                }}>
+                  <SelectTrigger data-testid="absen-jadwal-select"><SelectValue placeholder="Pilih hari dari jadwal..." /></SelectTrigger>
+                  <SelectContent className="max-h-64">
+                    <SelectItem value="none">— Tidak dikaitkan —</SelectItem>
+                    {jadwalTamanByPetugas[aForm.petugas_id].map((jd) => (
+                      <SelectItem key={jd.id} value={jd.id}>
+                        Hari {jd.hari_ke} • {jd.tanggal} • {jd.area}{jd.is_lembur ? " (LEMBUR)" : ""}{jd.status === "selesai" ? " ✓" : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <div className="text-[11px] text-emerald-700 mt-1">💡 Memilih hari akan otomatis menandai jadwal jadi "Selesai" dan mengisi tanggal & jam.</div>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <div><Label>Tanggal *</Label><Input type="date" value={aForm.tanggal} onChange={(e) => setAForm({ ...aForm, tanggal: e.target.value })} /></div>
               <div><Label>Jam</Label><Input type="time" value={aForm.jam} onChange={(e) => setAForm({ ...aForm, jam: e.target.value })} /></div>

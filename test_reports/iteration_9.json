@@ -1,0 +1,38 @@
+{
+  "summary": "Iterasi 9 lulus penuh. (1) Regressi Fonnte: SEMUA 5 endpoint /api/iuran/reminder/* mengembalikan 404 (bukan 500), backend startup log bersih dari APScheduler, Iuran.jsx tidak menampilkan tombol Bell/Send/Status WA/Reminder ke Semua, Pengaturan tidak menampilkan tab Template Reminder. (2) Fitur baru Jadwal Taman 15 Hari: POST /api/jadwal-taman/generate menghasilkan 17 baris dengan area sesuai template (H1-4 ABE, H5-8 CDF, H9-14 GHIJ, H15-17 KLTamanDepan), is_lembur=true untuk H16-17, tanggal auto-increment. PUT/DELETE/CLEAR/REKAP endpoint semua bekerja. Rekap mengikuti perubahan settings.upahHarianTukangTaman. GET /api/public/summary punya field tukang_taman_today (array). Rejection cases OK (400 untuk petugas_sampah, 404 untuk petugas non-existent). (3) Frontend LayananLingkungan menampilkan JadwalTaman card lengkap: upah-harian-input, generate-btn, table 17 baris, rekap 4 kartu, status toggle (BELUM→SELESAI), edit dialog+save, LEMBUR badge di H16-17. Absen dialog memiliki absen-jadwal-select. LoginPage menampilkan tukang-taman-today-grid dengan card PAK AMAK (Hari ke-1, area, tugas, jam, kontak).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "N/A", "issue": "Pre-existing pytest race condition (bukan disebabkan iter9): test_kas_settings_regression men-set saldoAwalKas=12345678 tapi tidak restore, membuat test_iuran_sync_safeguard & test_iter6_import_export_regression gagal saat dijalankan paralel via xdist -n 2. Reproducible tanpa test iter9. Perlu perbaikan cleanup fixture di file tersebut."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "LayananLingkungan → JadwalTaman card", "issues": ["Label tombol tertulis 'Generate 15 Hari' / 'Jadwal 15 Hari Kerja' padahal sistem sebenarnya membuat 17 baris (H1-15 normal + H16-17 lembur). Konsistensi UI: pertimbangkan 'Generate 15 Hari (+ Lembur)' atau '17 Hari' agar sesuai jumlah baris aktual."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter9_jadwal_taman.py",
+    "/app/test_reports/pytest/iter9_results.xml"
+  ],
+  "action_items": [
+    "OPTIONAL: Perbaiki race condition test kas: tambahkan fixture teardown di test_kas_settings_regression untuk restore saldoAwalKas ke nilai semula (bukan bug iter9, pre-existing sejak iter7-8).",
+    "OPTIONAL: Perjelas label tombol generate Jadwal Taman agar sesuai 17 baris (bukan 15)."
+  ],
+  "critical_code_review_comments": [
+    "Backend test isolation: test_kas_settings_regression.test_put_settings_saldoAwalKas_persists menulis saldoAwalKas=12345678 tanpa cleanup, menyebabkan flaky pada suite paralel — sebaiknya gunakan fixture yield untuk restore.",
+    "server.py sudah 1601 baris, mendekati batas 700 baris (dari code review guidelines). Pertimbangkan split ke modul (kas.py, iuran.py, jadwal_taman.py, dsb) untuk maintainability."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter9_jadwal_taman.py (NEW - 13 test cases)"
+  ],
+  "success_rate": {"backend": "100% (13/13 iter9 tests, 79/83 total suite — 4 pre-existing kas race)", "frontend": "100%"},
+  "test_credentials": "Super Admin: dm.residence24@gmail.com / #Admin@2026#",
+  "seed_data_creation": "Re-seeded PAK AMAK jadwal dengan tanggal_mulai=2026-09-08 (17 hari) melalui POST /api/jadwal-taman/generate karena test class fixture sempat clear jadwal-nya. Diperlukan agar bagian 'Tukang Taman Sedang Bertugas Hari Ini' di /login menampilkan card.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Iter9 SUKSES. Fonnte total dibuang: 5 endpoint /api/iuran/reminder/* → 404, tidak ada import fonnte/apscheduler di server.py, UI Iuran & Pengaturan bersih. Fitur Jadwal Taman: 17-day rotation (bukan 15 hari murni — H1-15 normal + H16-17 lembur). Endpoints: GET /api/jadwal-taman[?petugas_id], POST /generate {petugas_id,tanggal_mulai,replace_existing,jam_default}, PUT /{id}, DELETE /{id}, DELETE /petugas/{petugas_id}, GET /rekap/{petugas_id}. Settings.upahHarianTukangTaman default 60000. Public summary punya tukang_taman_today[]: nama/foto_profil/kontak/hari_ke/jam/area/tugas/is_lembur/sudah_absen/jam_absen/foto_bertugas/catatan_absen. UI testids semua present: upah-harian-input, upah-save-btn, jadwal-taman-generate-btn, jadwal-taman-clear-btn, jadwal-taman-gen-tanggal, jadwal-taman-gen-submit, jadwal-taman-table, jadwal-taman-rekap, jadwal-taman-status-{n}, jadwal-taman-edit-{n}, jadwal-taman-edit-save, tukang-taman-today-grid, absen-jadwal-select. Test PAK AMAK sudah re-seeded 2026-09-08 → 2026-09-24. Failure 4 test kas parallel adalah pre-existing race, bukan blocker.",
+  "rca of the issue": "N/A — tidak ada bug ditemukan pada perubahan iter9."
+}
