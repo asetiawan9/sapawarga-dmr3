@@ -78,6 +78,12 @@ export const jadwalTamanAPI = {
   lanjutkan: (data) => API.post("/jadwal-taman/lanjutkan", data).then((r) => r.data),
 };
 export const blokAPI = { list: () => API.get("/blok").then((r) => r.data) };
+export const laporanKegiatanAPI = {
+  list: (params) => API.get("/laporan-kegiatan", { params }).then((r) => r.data),
+  add: (data) => API.post("/laporan-kegiatan", data).then((r) => r.data),
+  update: (id, data) => API.put(`/laporan-kegiatan/${id}`, data).then((r) => r.data),
+  remove: (id) => API.delete(`/laporan-kegiatan/${id}`).then((r) => r.data),
+};
 export const kasAPI = {
   get: (bulan) => API.get("/kas", { params: bulan ? { bulan } : {} }).then((r) => r.data),
   addTx: (data) => API.post("/kas/transaksi", data).then((r) => r.data),

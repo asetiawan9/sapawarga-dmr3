@@ -2,15 +2,22 @@
 Iteration 10 tests: Jadwal Taman - Libur / Tambah-Hari / Lanjutkan / Rekap-Libur / Public-Summary
 Uses PAK AMAK petugas_id and regenerates jadwal 17 hari from 2026-09-01 for deterministic tests.
 
-NOTE: This test file mutates jadwal_taman for PAK AMAK. It regenerates fresh at start of the class.
-After tests complete, jadwal will be re-seeded with tanggal_mulai=2026-09-01 (matches request note).
+NOTE: This test file mutates jadwal_taman for PAK AMAK. Every test self-resets state first.
+All tests live in ONE class because pytest-xdist runs with --dist loadscope (classes may be
+parallelized across workers) — a single class keeps these shared-state tests sequential.
+After tests complete, jadwal is re-seeded with tanggal_mulai=2026-09-01.
 """
 import os
 import pytest
 import requests
 from datetime import date, timedelta
 
-BASE_URL = os.environ.get('REACT_APP_BACKEND_URL').rstrip('/')
+BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', '').rstrip('/')
+if not BASE_URL:
+    with open('/app/frontend/.env') as f:
+        for line in f:
+            if line.startswith('REACT_APP_BACKEND_URL='):
+                BASE_URL = line.split('=', 1)[1].strip().rstrip('/')
 API = f"{BASE_URL}/api"
 PAK_AMAK_ID = "820478a6-5f35-42df-8141-5d2dcd776e18"
 ADMIN_EMAIL = "dm.residence24@gmail.com"
@@ -30,17 +37,7 @@ def session():
 
 
 @pytest.fixture(scope="module", autouse=True)
-def reseed(session):
-    """Regenerate 17-hari jadwal for PAK AMAK starting 2026-09-01."""
-    r = session.post(f"{API}/jadwal-taman/generate", json={
-        "petugas_id": PAK_AMAK_ID,
-        "tanggal_mulai": TANGGAL_MULAI,
-        "replace_existing": True,
-        "jam_default": "07:00"
-    }, timeout=15)
-    assert r.status_code == 200, f"Generate failed: {r.status_code} {r.text}"
-    data = r.json()
-    assert data["count"] == 17
+def reseed_after(session):
     yield
     # re-seed clean state (per request note)
     session.post(f"{API}/jadwal-taman/generate", json={
@@ -51,14 +48,24 @@ def reseed(session):
     }, timeout=15)
 
 
+def _reset(session):
+    r = session.post(f"{API}/jadwal-taman/generate", json={
+        "petugas_id": PAK_AMAK_ID, "tanggal_mulai": TANGGAL_MULAI,
+        "replace_existing": True, "jam_default": "07:00"
+    }, timeout=15)
+    assert r.status_code == 200, f"Generate failed: {r.status_code} {r.text}"
+    assert r.json()["count"] == 17
+
+
 def _get_jadwal(session):
     r = session.get(f"{API}/jadwal-taman", params={"petugas_id": PAK_AMAK_ID}, timeout=15)
     assert r.status_code == 200
     return sorted(r.json(), key=lambda x: x["hari_ke"])
 
 
-class TestLibur:
+class TestJadwalTamanIter10:
     def test_libur_mark_and_shift(self, session):
+        _reset(session)
         jadwal = _get_jadwal(session)
         # Pick H2 (2026-09-02) to mark libur
         row_h2 = jadwal[1]
@@ -86,14 +93,8 @@ class TestLibur:
         hari_kes = [r["hari_ke"] for r in jadwal2]
         assert hari_kes == list(range(1, 18))
 
-
-class TestTambahHari:
     def test_tambah_hari_insert(self, session):
-        # Reset
-        session.post(f"{API}/jadwal-taman/generate", json={
-            "petugas_id": PAK_AMAK_ID, "tanggal_mulai": TANGGAL_MULAI,
-            "replace_existing": True, "jam_default": "07:00"
-        }, timeout=15)
+        _reset(session)
         jadwal = _get_jadwal(session)
         row_h3 = jadwal[2]  # H3
         original_total = len(jadwal)
@@ -116,14 +117,8 @@ class TestTambahHari:
         tanggals = [r["tanggal"] for r in jadwal2]
         assert len(set(tanggals)) == len(tanggals)
 
-
-class TestLanjutkan:
     def test_lanjutkan_next_cycle(self, session):
-        # Reset
-        session.post(f"{API}/jadwal-taman/generate", json={
-            "petugas_id": PAK_AMAK_ID, "tanggal_mulai": TANGGAL_MULAI,
-            "replace_existing": True, "jam_default": "07:00"
-        }, timeout=15)
+        _reset(session)
         before = _get_jadwal(session)
         last_hari = before[-1]["hari_ke"]  # 17
         last_tgl = before[-1]["tanggal"]
@@ -148,14 +143,8 @@ class TestLanjutkan:
         # Rotation follows template: H18 (=(18-1)%17+1=1) -> Blok A,B,E
         assert "Blok A, B, E" in new_rows[0]["area"]
 
-
-class TestRekap:
     def test_rekap_excludes_libur(self, session):
-        # Reset & mark H1 as libur
-        session.post(f"{API}/jadwal-taman/generate", json={
-            "petugas_id": PAK_AMAK_ID, "tanggal_mulai": TANGGAL_MULAI,
-            "replace_existing": True, "jam_default": "07:00"
-        }, timeout=15)
+        _reset(session)
         jadwal = _get_jadwal(session)
         h1 = jadwal[0]
         session.post(f"{API}/jadwal-taman/{h1['id']}/libur", timeout=15)
@@ -171,10 +160,7 @@ class TestRekap:
         assert rekap["hari_selesai"] == 0
         assert rekap["upah_total"] == 0
 
-
-class TestPublicSummary:
     def test_summary_libur_key_present(self, session):
-        # Set H1 (2026-09-01) libur; not "today" but structure must exist
         r = requests.get(f"{API}/public/summary", timeout=15)
         assert r.status_code == 200
         data = r.json()

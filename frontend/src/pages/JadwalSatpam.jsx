@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "./Pengumuman";
-import { ShieldCheck, Sun, Moon, Edit3, RefreshCw, Users as UsersIcon, X, FileText, FileSpreadsheet, FileDown } from "lucide-react";
+import { ShieldCheck, Sun, Moon, Edit3, RefreshCw, Users as UsersIcon, X, FileText, FileSpreadsheet, FileDown, ClipboardList } from "lucide-react";
 import { Card, CardContent } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -12,6 +12,7 @@ import { Textarea } from "../components/ui/textarea";
 import { useApp } from "../context/AppContext";
 import { satpamAPI } from "../lib/api";
 import { exportToExcel, exportToPDF, exportToWord } from "../lib/exportUtils";
+import LaporanKegiatanDialog from "../components/LaporanKegiatanDialog";
 import { getWIBParts } from "../components/WIBClock";
 import { toast } from "sonner";
 
@@ -59,6 +60,7 @@ const JadwalSatpam = () => {
   const [editOpen, setEditOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({});
+  const [lapPrefill, setLapPrefill] = useState(null);
 
   const load = () => {
     setLoading(true);
@@ -220,6 +222,7 @@ const JadwalSatpam = () => {
                           </div>
                           <div className="flex items-center gap-1">
                             <span className={`text-xs px-2 py-0.5 rounded border font-semibold ${GroupColor[s.group_key] || ""}`}>{s.group_name}</span>
+                            {canEdit && <button onClick={() => setLapPrefill({ tanggal, kategori: "satpam", petugas_nama: (s.personel || []).join(" & ") || s.group_name, jam: s.jam })} className="p-1 hover:bg-emerald-50 rounded" title="Buat Laporan Kegiatan" data-testid={`laporan-btn-${tanggal}-${st}`}><ClipboardList className="h-3.5 w-3.5 text-emerald-600" /></button>}
                             {canEdit && <button onClick={() => openEdit(s)} className="p-1 hover:bg-slate-100 rounded"><Edit3 className="h-3.5 w-3.5 text-slate-500" /></button>}
                           </div>
                         </div>
@@ -262,6 +265,8 @@ const JadwalSatpam = () => {
           <DialogFooter><Button variant="outline" onClick={() => setEditOpen(false)}><X className="h-4 w-4 mr-1" />Batal</Button><Button onClick={saveEdit} className="brand-btn">Simpan</Button></DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <LaporanKegiatanDialog open={!!lapPrefill} onOpenChange={() => setLapPrefill(null)} prefill={lapPrefill} />
     </div>
   );
 };

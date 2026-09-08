@@ -219,6 +219,22 @@ class JadwalTamanGenerateIn(BaseModel):
     jam_default: str = '07:00'
     replace_existing: bool = True
 
+class LaporanKegiatanIn(BaseModel):
+    tanggal: str  # YYYY-MM-DD
+    kategori: Literal['satpam', 'tukang_taman', 'petugas_sampah']
+    petugas_nama: str
+    jam: str = ''
+    deskripsi: str
+    foto: List[str] = []
+
+class LaporanKegiatanPatch(BaseModel):
+    tanggal: Optional[str] = None
+    kategori: Optional[Literal['satpam', 'tukang_taman', 'petugas_sampah']] = None
+    petugas_nama: Optional[str] = None
+    jam: Optional[str] = None
+    deskripsi: Optional[str] = None
+    foto: Optional[List[str]] = None
+
 class IuranIn(BaseModel):
     warga: str
     blok: str
@@ -874,6 +890,20 @@ async def public_summary():
             'sudah_absen': bool(absen_hari_ini),
         })
 
+    # Laporan kegiatan hari ini (Satpam / Tukang Taman / Petugas Sampah) — diinput admin dari menu jadwal
+    laporan_rows = await db.laporan_kegiatan.find({'tanggal': tanggal_now}).sort('created_at', -1).to_list(50)
+    laporan_kegiatan_today = [
+        {
+            'id': l.get('id'),
+            'kategori': l.get('kategori'),
+            'petugas_nama': l.get('petugas_nama'),
+            'jam': l.get('jam', ''),
+            'deskripsi': l.get('deskripsi', ''),
+            'foto': l.get('foto', []),
+        }
+        for l in laporan_rows
+    ]
+
     # Kontak Pos Satpam: prefer live from kontak collection, fallback settings
     kontak_satpam = await db.kontak.find_one({'$or': [{'nama': {'$regex': 'Satpam', '$options': 'i'}}, {'kategori': {'$regex': 'Keamanan|Satpam', '$options': 'i'}}]})
     pos_satpam_live = (kontak_satpam or {}).get('nomor')
@@ -913,6 +943,7 @@ async def public_summary():
         'petugas_layanan_recent': petugas_out,
         'tukang_taman_today': tukang_taman_today,
         'tukang_taman_libur_today': tukang_taman_libur_today,
+        'laporan_kegiatan_today': laporan_kegiatan_today,
     }
 
 # ---------- WARGA INFO (per blok) ----------
@@ -1266,6 +1297,38 @@ async def rekap_jadwal_taman(petugas_id: str, user=Depends(get_current_user)):
         'upah_lembur': upah_lembur,
         'upah_total': upah_normal + upah_lembur,
     }
+
+# ---------- LAPORAN KEGIATAN (Satpam / Tukang Taman / Petugas Sampah) ----------
+@api.get('/laporan-kegiatan')
+async def list_laporan_kegiatan(tanggal: Optional[str] = None, kategori: Optional[str] = None, user=Depends(get_current_user)):
+    q = {}
+    if tanggal:
+        q['tanggal'] = tanggal
+    if kategori:
+        q['kategori'] = kategori
+    rows = await db.laporan_kegiatan.find(q).sort([('tanggal', -1), ('created_at', -1)]).to_list(500)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/laporan-kegiatan')
+async def create_laporan_kegiatan(data: LaporanKegiatanIn, user=Depends(require_roles('admin', 'super_admin'))):
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4()), 'created_by': user.get('name', ''), 'created_at': now_utc().isoformat()}
+    await db.laporan_kegiatan.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.put('/laporan-kegiatan/{lid}')
+async def update_laporan_kegiatan(lid: str, data: LaporanKegiatanPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    if not patch:
+        raise HTTPException(400, 'No changes')
+    r = await db.laporan_kegiatan.update_one({'id': lid}, {'$set': patch})
+    if r.matched_count == 0:
+        raise HTTPException(404, 'Not found')
+    return _clean(dict(await db.laporan_kegiatan.find_one({'id': lid})))
+
+@api.delete('/laporan-kegiatan/{lid}')
+async def delete_laporan_kegiatan(lid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    await db.laporan_kegiatan.delete_one({'id': lid})
+    return {'ok': True}
 
 # ---------- IURAN ----------
 @api.get('/iuran')

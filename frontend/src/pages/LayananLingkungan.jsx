@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { PageHeader } from "./Pengumuman";
-import { Leaf, Trash2, User as UserIcon, Plus, Edit3, X, Camera, ImagePlus, CheckCircle2, Loader2, CalendarDays } from "lucide-react";
+import { Leaf, Trash2, User as UserIcon, Plus, Edit3, X, Camera, ImagePlus, CheckCircle2, Loader2, CalendarDays, ClipboardList } from "lucide-react";
 import { Card, CardContent } from "../components/ui/card";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { petugasLayananAPI, absensiLayananAPI, jadwalTamanAPI, API } from "../lib/api";
 import { useApp } from "../context/AppContext";
 import JadwalTaman from "./JadwalTaman";
+import LaporanKegiatanDialog from "../components/LaporanKegiatanDialog";
 
 const emptyPetugas = { nama: "", jenis: "tukang_taman", kontak: "", foto: "", jadwal: "", catatan: "", active: true };
 const emptyAbsen = { petugas_id: "", tanggal: new Date().toISOString().slice(0, 10), jam: "", status: "hadir", foto: [], catatan: "", jadwal_id: "" };
@@ -31,6 +32,7 @@ const LayananLingkungan = () => {
   const [aOpen, setAOpen] = useState(false);
   const [aForm, setAForm] = useState(emptyAbsen);
   const [uploading, setUploading] = useState(false);
+  const [lapPrefill, setLapPrefill] = useState(null);
 
   const load = () => {
     petugasLayananAPI.list(jenis).then(async (list) => {
@@ -173,6 +175,7 @@ const LayananLingkungan = () => {
                           </div>
                         )}
                       </div>
+                      {canEdit && <Button size="sm" variant="ghost" className="text-emerald-700 h-8 w-8 p-0" title="Buat Laporan Kegiatan" onClick={() => setLapPrefill({ tanggal: a.tanggal, kategori: jenis, petugas_nama: a.petugas_nama, jam: a.jam })} data-testid={`laporan-btn-absen-${a.id}`}><ClipboardList className="h-4 w-4" /></Button>}
                       {canEdit && <Button size="sm" variant="ghost" className="text-red-600 h-8 w-8 p-0" onClick={async () => { if (!window.confirm("Hapus absensi ini?")) return; await absensiLayananAPI.remove(a.id); toast.success("Dihapus"); load(); }}><X className="h-4 w-4" /></Button>}
                     </div>
                   ))
@@ -277,6 +280,8 @@ const LayananLingkungan = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <LaporanKegiatanDialog open={!!lapPrefill} onOpenChange={() => setLapPrefill(null)} prefill={lapPrefill} />
     </div>
   );
 };

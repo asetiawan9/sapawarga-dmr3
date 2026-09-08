@@ -7,10 +7,11 @@ import { Textarea } from "../components/ui/textarea";
 import { Badge } from "../components/ui/badge";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "../components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
-import { CalendarDays, Wand2, Edit3, Trash2, Timer, CircleDollarSign, Check, Loader2, CalendarOff, Plus, CalendarPlus, FileText, FileSpreadsheet, FileDown } from "lucide-react";
+import { CalendarDays, Wand2, Edit3, Trash2, Timer, CircleDollarSign, Check, Loader2, CalendarOff, Plus, CalendarPlus, FileText, FileSpreadsheet, FileDown, ClipboardList } from "lucide-react";
 import { toast } from "sonner";
 import { jadwalTamanAPI, settingsAPI } from "../lib/api";
 import { exportToExcel, exportToPDF, exportToWord } from "../lib/exportUtils";
+import LaporanKegiatanDialog from "../components/LaporanKegiatanDialog";
 import { useApp } from "../context/AppContext";
 
 const formatIDR = (n) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n || 0);
@@ -34,6 +35,7 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
   const [editForm, setEditForm] = useState(null);
   const [upahLocal, setUpahLocal] = useState(theme?.upahHarianTukangTaman || 60000);
   const [savingUpah, setSavingUpah] = useState(false);
+  const [lapPrefill, setLapPrefill] = useState(null);
 
   useEffect(() => {
     setUpahLocal(theme?.upahHarianTukangTaman || 60000);
@@ -316,6 +318,7 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
                     </td>
                     {canEdit && (
                       <td className="p-2 text-right whitespace-nowrap">
+                        <Button size="sm" variant="ghost" title="Buat Laporan Kegiatan hari ini" onClick={() => setLapPrefill({ tanggal: j.tanggal, kategori: "tukang_taman", petugas_nama: petugas.nama, jam: j.jam })} className="h-7 w-7 p-0 text-emerald-700" data-testid={`jadwal-taman-laporan-${j.hari_ke}`}><ClipboardList className="h-3.5 w-3.5" /></Button>
                         {j.status !== "libur" && (
                           <Button size="sm" variant="ghost" title="Tambah 1 hari kerja untuk area ini (jadwal bergeser)" onClick={() => tambahHari(j)} className="h-7 w-7 p-0 text-emerald-700" data-testid={`jadwal-taman-add-day-${j.hari_ke}`}><Plus className="h-3.5 w-3.5" /></Button>
                         )}
@@ -398,6 +401,8 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        <LaporanKegiatanDialog open={!!lapPrefill} onOpenChange={() => setLapPrefill(null)} prefill={lapPrefill} />
       </CardContent>
     </Card>
   );

@@ -6,7 +6,7 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Card, CardContent } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
-import { Eye, EyeOff, Loader2, ArrowRight, PhoneCall, CreditCard, Wallet, ArrowUpRight, ArrowDownRight, AlertTriangle, Copy, LogIn, Shield, Sun, Moon, User as UserIcon, Radio, ExternalLink, Calendar, Share2, TrendingUp, TrendingDown, Sparkles, CalendarOff } from "lucide-react";
+import { Eye, EyeOff, Loader2, ArrowRight, PhoneCall, CreditCard, Wallet, ArrowUpRight, ArrowDownRight, AlertTriangle, Copy, LogIn, Shield, Sun, Moon, User as UserIcon, Radio, ExternalLink, Calendar, Share2, TrendingUp, TrendingDown, Sparkles, CalendarOff, ClipboardList } from "lucide-react";
 import { toast } from "sonner";
 import WIBClock from "../components/WIBClock";
 import { publicAPI } from "../lib/api";
@@ -480,31 +480,34 @@ const LoginPage = () => {
           </CardContent>
         </Card>
 
-        {/* AKTIVITAS PETUGAS LINGKUNGAN */}
-        {summary?.petugas_layanan_recent?.length > 0 && (
-          <Card className="border-slate-100">
+        {/* LAPORAN KEGIATAN HARI INI */}
+        {summary?.laporan_kegiatan_today?.length > 0 && (
+          <Card className="border-slate-100" data-testid="laporan-kegiatan-section">
             <CardContent className="p-6">
               <div className="flex items-center gap-2 mb-4">
-                <div className="h-9 w-9 rounded-lg bg-emerald-100 text-emerald-700 grid place-items-center font-bold">🧹</div>
+                <div className="h-9 w-9 rounded-lg bg-emerald-100 text-emerald-700 grid place-items-center"><ClipboardList className="h-5 w-5" /></div>
                 <div>
-                  <h3 className="font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Aktivitas Petugas Lingkungan Terbaru</h3>
-                  <p className="text-xs text-slate-500">Tukang Taman & Petugas Sampah yang sedang/baru saja bertugas</p>
+                  <h3 className="font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Laporan Kegiatan Hari Ini</h3>
+                  <p className="text-xs text-slate-500">Pekerjaan Satpam, Tukang Taman & Petugas Sampah yang dilaporkan hari ini</p>
                 </div>
               </div>
-              <div className="grid md:grid-cols-3 gap-3" data-testid="petugas-activity-grid">
-                {summary.petugas_layanan_recent.map((p, i) => (
-                  <div key={i} className="rounded-xl border bg-white p-3 flex gap-3">
-                    {p.foto_profil ? <img src={p.foto_profil} alt={p.nama} className="h-12 w-12 rounded-full object-cover ring-2 ring-emerald-200 shrink-0" /> : <div className="h-12 w-12 rounded-full bg-slate-100 grid place-items-center shrink-0"><UserIcon className="h-6 w-6 text-slate-400" /></div>}
-                    <div className="flex-1 min-w-0">
-                      <div className="font-semibold text-sm text-slate-800 truncate">{p.nama}</div>
-                      <div className="text-[10px] uppercase tracking-wider text-emerald-700 font-bold">{p.jenis === "tukang_taman" ? "Tukang Taman" : "Petugas Sampah"}</div>
-                      <div className="text-xs text-slate-500 mt-0.5">{p.tanggal} {p.jam}</div>
-                      {p.foto_bertugas?.length > 0 && (
-                        <div className="flex gap-1 mt-2 overflow-x-auto">
-                          {p.foto_bertugas.slice(0, 3).map((f, j) => <img key={j} src={f} alt="" className="h-12 w-12 rounded object-cover shrink-0 border" />)}
-                        </div>
-                      )}
+              <div className="grid md:grid-cols-3 gap-3" data-testid="laporan-kegiatan-grid">
+                {summary.laporan_kegiatan_today.map((l, i) => (
+                  <div key={l.id || i} className="rounded-xl border bg-white p-4 flex flex-col gap-2" data-testid={`laporan-kegiatan-card-${i}`}>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Badge className={`text-[10px] ${l.kategori === "satpam" ? "bg-blue-100 text-blue-800 hover:bg-blue-100" : l.kategori === "tukang_taman" ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-100" : "bg-amber-100 text-amber-800 hover:bg-amber-100"}`}>
+                        {l.kategori === "satpam" ? "Satpam" : l.kategori === "tukang_taman" ? "Tukang Taman" : "Petugas Sampah"}
+                      </Badge>
+                      {l.jam && <span className="text-[11px] text-slate-500 font-mono">{l.jam} WIB</span>}
                     </div>
+                    <div className="font-semibold text-sm text-slate-800">{l.petugas_nama}</div>
+                    <div className="text-xs text-slate-600 whitespace-pre-line">{l.deskripsi}</div>
+                    {l.foto?.length > 0 && (
+                      <div className="flex gap-1.5 mt-1 overflow-x-auto">
+                        {l.foto.slice(0, 4).map((f, j) => <img key={j} src={f} alt="" className="h-16 w-16 rounded-lg object-cover shrink-0 border shadow-sm" />)}
+                        {l.foto.length > 4 && <div className="h-16 w-16 rounded-lg bg-slate-100 grid place-items-center text-xs font-bold text-slate-500 shrink-0">+{l.foto.length - 4}</div>}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
