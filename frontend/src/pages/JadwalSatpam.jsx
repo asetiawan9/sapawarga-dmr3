@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "./Pengumuman";
-import { ShieldCheck, Sun, Moon, Edit3, RefreshCw, Users as UsersIcon, X } from "lucide-react";
+import { ShieldCheck, Sun, Moon, Edit3, RefreshCw, Users as UsersIcon, X, FileText, FileSpreadsheet, FileDown } from "lucide-react";
 import { Card, CardContent } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Textarea } from "../components/ui/textarea";
 import { useApp } from "../context/AppContext";
 import { satpamAPI } from "../lib/api";
+import { exportToExcel, exportToPDF, exportToWord } from "../lib/exportUtils";
 import { getWIBParts } from "../components/WIBClock";
 import { toast } from "sonner";
 
@@ -124,6 +125,29 @@ const JadwalSatpam = () => {
     } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
   };
 
+  const SHIFT_ORDER = { pagi: 0, malam: 1 };
+  const bulanLabel = MONTH_OPTIONS.find((m) => m.value === bulan)?.label || bulan;
+  const doExport = (kind) => {
+    if (!items.length) { toast.error("Tidak ada jadwal untuk bulan ini"); return; }
+    const sorted = [...items].sort((a, b) => a.tanggal.localeCompare(b.tanggal) || (SHIFT_ORDER[a.shift] ?? 9) - (SHIFT_ORDER[b.shift] ?? 9));
+    const headers = ["Tanggal", "Hari", "Shift", "Jam", "Grup", "Personel", "Catatan"];
+    const rows = sorted.map((s) => {
+      const t = parseTanggal(s.tanggal);
+      return [s.tanggal, t.hari, s.shift.toUpperCase(), s.jam, s.group_name || s.group_key, (s.personel || []).join(", "), s.catatan || ""];
+    });
+    const summary = [
+      ["Bulan", bulanLabel],
+      ["Total Shift", String(items.length)],
+      ...["G1", "G2", "G3"].map((k) => [groups[k]?.nama || k, `${stats[k] || 0} shift`]),
+    ];
+    const title = `Jadwal Satpam — ${bulanLabel}`;
+    const subtitle = "Rotasi 3 grup x 2 shift (Pagi/Malam) • Bahan laporan & pembayaran gaji • Warga DM Residence Garut";
+    if (kind === "xlsx") exportToExcel({ filename: `jadwal-satpam-${bulan}.xlsx`, sheetName: `Satpam ${bulanLabel}`, headers, rows, summaryRows: summary });
+    else if (kind === "pdf") exportToPDF({ filename: `jadwal-satpam-${bulan}.pdf`, title, subtitle, headers, rows, summary });
+    else exportToWord({ filename: `jadwal-satpam-${bulan}.doc`, title, subtitle, headers, rows, summary });
+    toast.success(`File ${kind.toUpperCase()} berhasil diunduh`);
+  };
+
   return (
     <div>
       <PageHeader title="Jadwal Satpam" subtitle="Rotasi 3 grup × 2 shift (Pagi/Malam) di DM Residence" icon={ShieldCheck}
@@ -160,6 +184,12 @@ const JadwalSatpam = () => {
           <SelectContent className="max-h-[300px]">{MONTH_OPTIONS.map((m) => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}</SelectContent>
         </Select>
         <div className="text-xs text-slate-500">{grouped.length} hari, {items.length} shift</div>
+        <div className="flex gap-1.5 ml-auto items-center" data-testid="satpam-export-bar">
+          <span className="text-xs font-bold text-slate-700 hidden sm:inline">Unduh:</span>
+          <Button variant="outline" size="sm" onClick={() => doExport("pdf")} data-testid="satpam-export-pdf"><FileText className="h-3.5 w-3.5 mr-1 text-rose-600" />PDF</Button>
+          <Button variant="outline" size="sm" onClick={() => doExport("docx")} data-testid="satpam-export-docx"><FileDown className="h-3.5 w-3.5 mr-1 text-blue-600" />Word</Button>
+          <Button variant="outline" size="sm" onClick={() => doExport("xlsx")} data-testid="satpam-export-xlsx"><FileSpreadsheet className="h-3.5 w-3.5 mr-1 text-emerald-600" />Excel</Button>
+        </div>
       </div>
 
       {loading && <div className="text-center py-8 text-slate-400">Memuat...</div>}

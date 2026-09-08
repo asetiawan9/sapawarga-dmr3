@@ -1,0 +1,24 @@
+{
+  "summary": "Iterasi 10 lulus penuh untuk semua batch perubahan Jadwal Taman + Export. Backend: 5/5 pytest baru (libur, tambah-hari, lanjutkan, rekap-libur, public-summary) semua PASS. Endpoint POST /api/jadwal-taman/{jid}/libur menandai status libur & menggeser +1 hari (tanggal & hari_ke tetap unik). POST /jadwal-taman/tambah-hari menyisipkan baris (area/tugas sama), me-renumber hari_ke, semua tanggal unik. POST /jadwal-taman/lanjutkan membuat 17 hari baru mulai H+1 tanggal terakhir, semua is_lembur=false, rotasi sesuai template (H18 → Blok A,B,E). GET /rekap/{id} mencantumkan hari_libur, mengecualikan libur dari hari_normal/lembur. GET /public/summary punya tukang_taman_libur_today dan tukang_taman_today tidak memuat entri libur. Frontend: (1) Urutan Beranda benar Satpam(Y=2170) → Tukang Taman(Y=2396) → Sponsor(Y=2650) dengan card PAK AMAK H-8 Blok C,D,F terlihat. (2) Halaman Petugas Layanan Lingkungan → JadwalTaman: tabel 17 baris, tombol per-baris Plus (Tambah Hari) & CalendarOff (Libur) berfungsi, tombol Lanjutkan Bulan Berikutnya menambah 17 baris. Klik Libur H-3 → status jadi LIBUR, rekap HARI LIBUR = 1, H-4 tanggal bergeser ke 5 Sep. Klik Tambah Hari H-5 → jumlah baris 17→18. (3) Export bar JadwalTaman: PDF/DOCX/XLSX semua men-trigger download (jadwal-tukang-taman-pak-amak-2026-09-08.pdf/.doc/.xlsx). (4) Halaman /jadwal-satpam: satpam-export-pdf/docx/xlsx semua men-trigger download tanpa error console. (5) Mobile 390px: no horizontal overflow di Beranda maupun JadwalSatpam. Rekap 5 kartu (HARI NORMAL/LEMBUR/LIBUR/SELESAI/TOTAL UPAH) tampil dengan benar. Zero console errors real (hanya 401 dari /me di landing publik — expected).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter10_jadwal_taman_libur.py",
+    "/app/test_reports/pytest/iter10_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py sekarang 1718 baris — melebihi guideline 700 baris, perlu split ke modul (jadwal_taman.py, kas.py, iuran.py, dsb) untuk maintainability. Sudah dicatat di iter9 juga.",
+    "JadwalTaman.jsx: window.confirm() dipakai untuk Libur/Tambah Hari — konsisten menggunakan shadcn AlertDialog akan lebih rapi (non-blocking suggestion)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter10_jadwal_taman_libur.py (NEW - 5 test cases)"
+  ],
+  "success_rate": {"backend": "100% (5/5 iter10)", "frontend": "100%"},
+  "test_credentials": "Super Admin: dm.residence24@gmail.com / #Admin@2026#",
+  "seed_data_creation": "Re-seeded PAK AMAK 17-hari jadwal dengan tanggal_mulai=2026-09-01 via POST /api/jadwal-taman/generate (replace_existing=true) sebelum + sesudah testing sesuai catatan agent request.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Iter10 sukses total. Endpoint & UI baru (libur / tambah-hari / lanjutkan / rekap-libur / exports Satpam+Taman) semua bekerja. PAK AMAK jadwal telah di-reseed ke tanggal_mulai 2026-09-01 (17 hari, H-8 hari ini di Blok C,D,F). data-testid mapping: jadwal-taman-libur-{n}, jadwal-taman-add-day-{n}, jadwal-taman-lanjutkan-btn, jadwal-taman-export-{pdf|docx|xlsx}, satpam-export-{pdf|docx|xlsx}, tukang-taman-today-grid, tukang-taman-libur-card, tukang-taman-libur-grid. Route JadwalTaman: /layanan-lingkungan (bukan sub-route terpisah). Route JadwalSatpam: /jadwal-satpam.",
+  "rca of the issue": "N/A"
+}

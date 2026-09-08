@@ -73,6 +73,9 @@ export const jadwalTamanAPI = {
   remove: (id) => API.delete(`/jadwal-taman/${id}`).then((r) => r.data),
   clear: (petugas_id) => API.delete(`/jadwal-taman/petugas/${petugas_id}`).then((r) => r.data),
   rekap: (petugas_id) => API.get(`/jadwal-taman/rekap/${petugas_id}`).then((r) => r.data),
+  libur: (id) => API.post(`/jadwal-taman/${id}/libur`).then((r) => r.data),
+  tambahHari: (data) => API.post("/jadwal-taman/tambah-hari", data).then((r) => r.data),
+  lanjutkan: (data) => API.post("/jadwal-taman/lanjutkan", data).then((r) => r.data),
 };
 export const blokAPI = { list: () => API.get("/blok").then((r) => r.data) };
 export const kasAPI = {

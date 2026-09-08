@@ -6,7 +6,7 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Card, CardContent } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
-import { Eye, EyeOff, Loader2, ArrowRight, PhoneCall, CreditCard, Wallet, ArrowUpRight, ArrowDownRight, AlertTriangle, Copy, LogIn, Shield, Sun, Moon, User as UserIcon, Radio, ExternalLink, Calendar, Share2, TrendingUp, TrendingDown, Sparkles } from "lucide-react";
+import { Eye, EyeOff, Loader2, ArrowRight, PhoneCall, CreditCard, Wallet, ArrowUpRight, ArrowDownRight, AlertTriangle, Copy, LogIn, Shield, Sun, Moon, User as UserIcon, Radio, ExternalLink, Calendar, Share2, TrendingUp, TrendingDown, Sparkles, CalendarOff } from "lucide-react";
 import { toast } from "sonner";
 import WIBClock from "../components/WIBClock";
 import { publicAPI } from "../lib/api";
@@ -379,38 +379,6 @@ const LoginPage = () => {
           </Card>
         )}
 
-        {/* SPONSOR STRIP */}
-        <Card className="border-slate-100">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-              <div>
-                <h3 className="font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Terima Kasih kepada Sponsor Kami</h3>
-                <p className="text-xs text-slate-500">Sponsor yang mendukung program-program Warga DM Residence</p>
-              </div>
-              {summary?.sponsors?.length > 0 && <Badge variant="secondary" className="bg-emerald-100 text-emerald-800">{summary.sponsors.length} sponsor aktif</Badge>}
-            </div>
-            {summary?.sponsors?.length ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3" data-testid="sponsor-grid">
-                {summary.sponsors.map((sp) => {
-                  const inner = <>
-                    <img src={sp.logo} alt={sp.nama} className="max-h-16 max-w-full object-contain" onError={(e) => { e.currentTarget.style.display = "none"; }} />
-                    <div className="mt-2 text-[11px] font-semibold text-slate-700 text-center truncate w-full">{sp.nama}</div>
-                  </>;
-                  const cls = "flex flex-col items-center justify-center h-28 rounded-xl border border-slate-200 bg-white hover:border-emerald-300 hover:shadow-md transition p-3";
-                  return sp.url
-                    ? <a key={sp.nama} href={sp.url} target="_blank" rel="noreferrer" className={cls}>{inner}</a>
-                    : <div key={sp.nama} className={cls}>{inner}</div>;
-                })}
-              </div>
-            ) : (
-              <div className="rounded-xl border-2 border-dashed border-slate-200 py-10 text-center text-slate-400 text-sm">
-                <ExternalLink className="h-6 w-6 mx-auto mb-2 opacity-50" />
-                Belum ada sponsor aktif. Space ini dapat diisi oleh Admin di menu Pengaturan.
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
         {/* TUKANG TAMAN SEDANG BERTUGAS HARI INI */}
         {summary?.tukang_taman_today?.length > 0 && (
           <Card className="border-2 border-emerald-300 bg-gradient-to-br from-emerald-50 via-white to-lime-50">
@@ -451,6 +419,66 @@ const LoginPage = () => {
             </CardContent>
           </Card>
         )}
+
+        {/* TUKANG TAMAN LIBUR HARI INI */}
+        {summary?.tukang_taman_libur_today?.length > 0 && (
+          <Card className="border-2 border-slate-300 bg-slate-50" data-testid="tukang-taman-libur-card">
+            <CardContent className="p-6">
+              <div className="flex items-center gap-2 mb-3">
+                <div className="h-10 w-10 rounded-lg bg-slate-400 text-white grid place-items-center"><CalendarOff className="h-5 w-5" /></div>
+                <div>
+                  <h3 className="font-bold text-slate-700" style={{ fontFamily: "Poppins, sans-serif" }}>Tukang Taman Libur / Tidak Masuk Hari Ini</h3>
+                  <p className="text-xs text-slate-500">Jadwal kerja otomatis bergeser ke hari berikutnya</p>
+                </div>
+              </div>
+              <div className="grid md:grid-cols-2 gap-3" data-testid="tukang-taman-libur-grid">
+                {summary.tukang_taman_libur_today.map((t, i) => (
+                  <div key={i} className="rounded-xl border border-slate-200 bg-white p-3 flex items-center gap-3">
+                    {t.foto_profil ? <img src={t.foto_profil} alt={t.nama} className="h-12 w-12 rounded-full object-cover ring-2 ring-slate-300 grayscale shrink-0" /> : <div className="h-12 w-12 rounded-full bg-slate-100 grid place-items-center shrink-0"><UserIcon className="h-6 w-6 text-slate-400" /></div>}
+                    <div className="flex-1 min-w-0">
+                      <div className="font-bold text-slate-700 truncate">{t.nama}</div>
+                      <div className="text-xs text-slate-500">Area terjadwal: {t.area || "-"}</div>
+                      {t.catatan && <div className="text-[11px] text-amber-700 italic mt-0.5">📝 {t.catatan}</div>}
+                    </div>
+                    <Badge className="bg-slate-200 text-slate-600 hover:bg-slate-200 text-[10px]">LIBUR</Badge>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* SPONSOR STRIP */}
+        <Card className="border-slate-100">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+              <div>
+                <h3 className="font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Terima Kasih kepada Sponsor Kami</h3>
+                <p className="text-xs text-slate-500">Sponsor yang mendukung program-program Warga DM Residence</p>
+              </div>
+              {summary?.sponsors?.length > 0 && <Badge variant="secondary" className="bg-emerald-100 text-emerald-800">{summary.sponsors.length} sponsor aktif</Badge>}
+            </div>
+            {summary?.sponsors?.length ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3" data-testid="sponsor-grid">
+                {summary.sponsors.map((sp) => {
+                  const inner = <>
+                    <img src={sp.logo} alt={sp.nama} className="max-h-16 max-w-full object-contain" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                    <div className="mt-2 text-[11px] font-semibold text-slate-700 text-center truncate w-full">{sp.nama}</div>
+                  </>;
+                  const cls = "flex flex-col items-center justify-center h-28 rounded-xl border border-slate-200 bg-white hover:border-emerald-300 hover:shadow-md transition p-3";
+                  return sp.url
+                    ? <a key={sp.nama} href={sp.url} target="_blank" rel="noreferrer" className={cls}>{inner}</a>
+                    : <div key={sp.nama} className={cls}>{inner}</div>;
+                })}
+              </div>
+            ) : (
+              <div className="rounded-xl border-2 border-dashed border-slate-200 py-10 text-center text-slate-400 text-sm">
+                <ExternalLink className="h-6 w-6 mx-auto mb-2 opacity-50" />
+                Belum ada sponsor aktif. Space ini dapat diisi oleh Admin di menu Pengaturan.
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         {/* AKTIVITAS PETUGAS LINGKUNGAN */}
         {summary?.petugas_layanan_recent?.length > 0 && (

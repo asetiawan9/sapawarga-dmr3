@@ -7,9 +7,10 @@ import { Textarea } from "../components/ui/textarea";
 import { Badge } from "../components/ui/badge";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "../components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
-import { CalendarDays, Wand2, Edit3, Trash2, Wallet, Timer, CircleDollarSign, RotateCcw, Check, Loader2 } from "lucide-react";
+import { CalendarDays, Wand2, Edit3, Trash2, Timer, CircleDollarSign, Check, Loader2, CalendarOff, Plus, CalendarPlus, FileText, FileSpreadsheet, FileDown } from "lucide-react";
 import { toast } from "sonner";
 import { jadwalTamanAPI, settingsAPI } from "../lib/api";
+import { exportToExcel, exportToPDF, exportToWord } from "../lib/exportUtils";
 import { useApp } from "../context/AppContext";
 
 const formatIDR = (n) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n || 0);
@@ -58,6 +59,16 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
     } catch (e) { toast.error(e.response?.data?.detail || "Gagal generate"); }
   };
 
+  const lanjutkan = async () => {
+    const lastHari = jadwal[jadwal.length - 1]?.hari_ke;
+    if (!window.confirm(`Generate siklus berikutnya (bulan depan), melanjutkan dari H-${lastHari}? Tanggal mulai otomatis sehari setelah jadwal terakhir dan semua hari dihitung NORMAL (bukan lembur).`)) return;
+    try {
+      const r = await jadwalTamanAPI.lanjutkan({ petugas_id: petugas.id, jam_default: "07:00" });
+      toast.success(`${r.count} hari siklus baru dibuat (mulai H-${r.mulai_hari_ke})`);
+      load();
+    } catch (e) { toast.error(e.response?.data?.detail || "Gagal lanjutkan jadwal"); }
+  };
+
   const saveUpah = async () => {
     const val = parseInt(upahLocal) || 60000;
     setSavingUpah(true);
@@ -84,9 +95,27 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
   };
 
   const toggleStatus = async (row) => {
-    const next = row.status === "selesai" ? "belum" : "selesai";
+    const next = row.status === "selesai" ? "belum" : row.status === "libur" ? "belum" : "selesai";
     try { await jadwalTamanAPI.update(row.id, { status: next }); load(); }
     catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
+  };
+
+  const markLibur = async (row) => {
+    if (!window.confirm(`Tandai H-${row.hari_ke} (${formatFullDate(row.tanggal)}) sebagai LIBUR / Tidak Masuk?\nSemua jadwal setelahnya otomatis bergeser +1 hari.`)) return;
+    try {
+      await jadwalTamanAPI.libur(row.id);
+      toast.success("Ditandai LIBUR — jadwal berikutnya bergeser +1 hari");
+      load();
+    } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
+  };
+
+  const tambahHari = async (row) => {
+    if (!window.confirm(`Tambah 1 hari kerja ekstra untuk area "${row.area}" setelah H-${row.hari_ke}?\nSemua jadwal setelahnya otomatis bergeser +1 hari.`)) return;
+    try {
+      await jadwalTamanAPI.tambahHari({ after_id: row.id });
+      toast.success("1 hari kerja ditambahkan — jadwal berikutnya bergeser +1 hari");
+      load();
+    } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
   };
 
   const removeAll = async () => {
@@ -95,8 +124,54 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
     catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
   };
 
+  const statusLabel = (s) => s === "selesai" ? "Selesai" : s === "berjalan" ? "Berjalan" : s === "libur" ? "Libur/Tidak Masuk" : "Belum";
+
+  const doExport = (kind) => {
+    if (!jadwal.length) { toast.error("Belum ada jadwal untuk di-export"); return; }
+    const safeName = petugas.nama.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const stamp = new Date().toISOString().slice(0, 10);
+    const headers = ["Hari Ke", "Tanggal", "Jam", "Area / Blok", "Tugas", "Status", "Lembur", "Upah"];
+    const upahHarian = rekap?.upah_harian || 60000;
+    const rows = jadwal.map((j) => [
+      `H-${j.hari_ke}`, formatFullDate(j.tanggal), j.jam, j.area, j.status === "libur" ? "-" : j.tugas,
+      statusLabel(j.status), j.is_lembur ? "Ya" : "-", j.status === "selesai" ? upahHarian : "-",
+    ]);
+    const summary = rekap ? [
+      ["Nama Petugas", petugas.nama],
+      ["Upah Harian", formatIDR(upahHarian)],
+      ["Hari Normal Selesai", `${rekap.hari_selesai_normal} dari ${rekap.hari_normal}`],
+      ["Hari Lembur Selesai", `${rekap.hari_selesai_lembur} dari ${rekap.hari_lembur}`],
+      ["Hari Libur (tidak dibayar)", String(rekap.hari_libur || 0)],
+      ["Upah Normal", formatIDR(rekap.upah_normal)],
+      ["Upah Lembur", formatIDR(rekap.upah_lembur)],
+      ["TOTAL UPAH", formatIDR(rekap.upah_total)],
+    ] : [];
+    const title = `Jadwal Kerja & Rekap Upah Tukang Taman — ${petugas.nama}`;
+    const subtitle = "Bahan laporan & pembayaran gaji • Warga DM Residence Garut";
+    if (kind === "xlsx") exportToExcel({ filename: `jadwal-tukang-taman-${safeName}-${stamp}.xlsx`, sheetName: "Jadwal Tukang Taman", headers, rows, summaryRows: summary });
+    else if (kind === "pdf") exportToPDF({ filename: `jadwal-tukang-taman-${safeName}-${stamp}.pdf`, title, subtitle, headers, rows, summary });
+    else exportToWord({ filename: `jadwal-tukang-taman-${safeName}-${stamp}.doc`, title, subtitle, headers, rows, summary });
+    toast.success(`File ${kind.toUpperCase()} berhasil diunduh`);
+  };
+
   const todayISO = new Date().toISOString().slice(0, 10);
   const jadwalHariIni = useMemo(() => jadwal.find((j) => j.tanggal === todayISO), [jadwal, todayISO]);
+
+  const statusBadge = (j) => (
+    <button
+      onClick={() => canEdit && toggleStatus(j)}
+      disabled={!canEdit}
+      className={`text-xs font-bold px-2 py-1 rounded-full transition ${
+        j.status === "selesai" ? "bg-emerald-500 text-white hover:bg-emerald-600" :
+        j.status === "berjalan" ? "bg-amber-500 text-white hover:bg-amber-600" :
+        j.status === "libur" ? "bg-slate-500 text-white hover:bg-slate-600" :
+        "bg-slate-200 text-slate-600 hover:bg-slate-300"
+      }`}
+      data-testid={`jadwal-taman-status-${j.hari_ke}`}
+    >
+      {j.status === "selesai" ? "✓ SELESAI" : j.status === "berjalan" ? "⏳ BERJALAN" : j.status === "libur" ? "LIBUR" : "BELUM"}
+    </button>
+  );
 
   return (
     <Card className="border-emerald-200">
@@ -106,18 +181,30 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
             <div className="flex items-center gap-2">
               <div className="h-9 w-9 rounded-lg bg-emerald-100 grid place-items-center"><CalendarDays className="h-5 w-5 text-emerald-700" /></div>
               <div>
-                <h3 className="font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Jadwal 15 Hari Kerja (+ Lembur) — {petugas.nama}</h3>
-                <p className="text-xs text-slate-500">Rotasi pembersihan blok — 15 hari normal + otomatis LEMBUR jika total pekerjaan melebihi</p>
+                <h3 className="font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Jadwal Kerja Tukang Taman — {petugas.nama}</h3>
+                <p className="text-xs text-slate-500">Rotasi pembersihan blok — fleksibel: tandai libur, tambah hari kerja, atau lanjutkan ke bulan berikutnya</p>
               </div>
             </div>
           </div>
           {canEdit && (
-            <div className="flex gap-2">
+            <div className="flex gap-2 flex-wrap">
               {jadwal.length > 0 && <Button variant="outline" size="sm" onClick={removeAll} className="text-red-600 border-red-300 hover:bg-red-50" data-testid="jadwal-taman-clear-btn"><Trash2 className="h-3.5 w-3.5 mr-1" />Hapus Semua</Button>}
+              {jadwal.length > 0 && <Button variant="outline" size="sm" onClick={lanjutkan} className="text-emerald-700 border-emerald-300 hover:bg-emerald-50" data-testid="jadwal-taman-lanjutkan-btn"><CalendarPlus className="h-3.5 w-3.5 mr-1" />Lanjutkan Bulan Berikutnya</Button>}
               <Button size="sm" className="brand-btn" onClick={() => setGenOpen(true)} data-testid="jadwal-taman-generate-btn"><Wand2 className="h-3.5 w-3.5 mr-1" />{jadwal.length > 0 ? "Regenerate Jadwal" : "Generate Jadwal Kerja"}</Button>
             </div>
           )}
         </div>
+
+        {/* Export Laporan & Rekap Gaji */}
+        {jadwal.length > 0 && (
+          <div className="rounded-xl border border-slate-200 bg-white p-3 flex items-center gap-2 flex-wrap" data-testid="jadwal-taman-export-bar">
+            <FileDown className="h-4 w-4 text-emerald-700" />
+            <span className="text-xs font-bold text-slate-700 mr-1">Unduh Jadwal & Rekap Gaji:</span>
+            <Button variant="outline" size="sm" onClick={() => doExport("pdf")} data-testid="jadwal-taman-export-pdf"><FileText className="h-3.5 w-3.5 mr-1 text-rose-600" />PDF</Button>
+            <Button variant="outline" size="sm" onClick={() => doExport("docx")} data-testid="jadwal-taman-export-docx"><FileDown className="h-3.5 w-3.5 mr-1 text-blue-600" />Word</Button>
+            <Button variant="outline" size="sm" onClick={() => doExport("xlsx")} data-testid="jadwal-taman-export-xlsx"><FileSpreadsheet className="h-3.5 w-3.5 mr-1 text-emerald-600" />Excel</Button>
+          </div>
+        )}
 
         {/* Upah Harian Editable */}
         <div className="rounded-xl border-2 border-amber-200 bg-amber-50/60 p-3 flex items-center gap-3 flex-wrap">
@@ -136,7 +223,7 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
 
         {/* Rekap */}
         {rekap && rekap.total_hari > 0 && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3" data-testid="jadwal-taman-rekap">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3" data-testid="jadwal-taman-rekap">
             <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50/60 p-3">
               <div className="text-[10px] uppercase font-bold text-emerald-700 tracking-wider">Hari Normal</div>
               <div className="text-2xl font-black text-emerald-800 tabular-nums" style={{ fontFamily: "Poppins, sans-serif" }}>{rekap.hari_normal}</div>
@@ -146,6 +233,11 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
               <div className="text-[10px] uppercase font-bold text-rose-700 tracking-wider">Hari Lembur</div>
               <div className="text-2xl font-black text-rose-800 tabular-nums" style={{ fontFamily: "Poppins, sans-serif" }}>{rekap.hari_lembur}</div>
               <div className="text-[11px] text-rose-600">selesai: {rekap.hari_selesai_lembur}</div>
+            </div>
+            <div className="rounded-xl border-2 border-slate-300 bg-slate-50 p-3">
+              <div className="text-[10px] uppercase font-bold text-slate-600 tracking-wider">Hari Libur</div>
+              <div className="text-2xl font-black text-slate-700 tabular-nums" style={{ fontFamily: "Poppins, sans-serif" }}>{rekap.hari_libur || 0}</div>
+              <div className="text-[11px] text-slate-500">tidak dibayar</div>
             </div>
             <div className="rounded-xl border-2 border-slate-200 bg-white p-3">
               <div className="text-[10px] uppercase font-bold text-slate-600 tracking-wider">Hari Selesai</div>
@@ -162,11 +254,12 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
 
         {/* Highlight Hari Ini */}
         {jadwalHariIni && (
-          <div className="rounded-xl border-2 border-emerald-400 bg-gradient-to-r from-emerald-50 to-emerald-100 p-3 flex items-center gap-3 shadow-sm">
-            <div className="h-11 w-11 rounded-full bg-emerald-500 text-white grid place-items-center font-black text-lg shrink-0" style={{ fontFamily: "Poppins, sans-serif" }}>{jadwalHariIni.hari_ke}</div>
+          <div className={`rounded-xl border-2 p-3 flex items-center gap-3 shadow-sm ${jadwalHariIni.status === "libur" ? "border-slate-300 bg-slate-50" : "border-emerald-400 bg-gradient-to-r from-emerald-50 to-emerald-100"}`}>
+            <div className={`h-11 w-11 rounded-full text-white grid place-items-center font-black text-lg shrink-0 ${jadwalHariIni.status === "libur" ? "bg-slate-400" : "bg-emerald-500"}`} style={{ fontFamily: "Poppins, sans-serif" }}>{jadwalHariIni.hari_ke}</div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">HARI INI</Badge>
+                {jadwalHariIni.status === "libur" && <Badge className="bg-slate-500 text-white hover:bg-slate-500">LIBUR / TIDAK MASUK</Badge>}
                 {jadwalHariIni.is_lembur && <Badge className="bg-rose-500 text-white hover:bg-rose-500">LEMBUR</Badge>}
                 <span className="text-sm font-bold text-emerald-900">{jadwalHariIni.area}</span>
               </div>
@@ -200,7 +293,7 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
               </thead>
               <tbody data-testid="jadwal-taman-table">
                 {jadwal.map((j) => (
-                  <tr key={j.id} className={`border-t border-emerald-100 ${j.tanggal === todayISO ? "bg-emerald-50/70" : ""} ${j.is_lembur ? "bg-rose-50/40" : ""}`}>
+                  <tr key={j.id} className={`border-t border-emerald-100 ${j.tanggal === todayISO ? "bg-emerald-50/70" : ""} ${j.is_lembur && j.status !== "libur" ? "bg-rose-50/40" : ""} ${j.status === "libur" ? "bg-slate-50/70" : ""}`}>
                     <td className="p-2 text-center font-black text-emerald-800 tabular-nums" style={{ fontFamily: "Poppins, sans-serif" }}>{j.hari_ke}</td>
                     <td className="p-2 whitespace-nowrap">
                       <div className="text-slate-800 font-semibold">{formatFullDate(j.tanggal)}</div>
@@ -209,26 +302,13 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
                     <td className="p-2">
                       <div className="font-bold text-slate-800">{j.area}</div>
                       <div className="text-[11px] text-slate-500">Est. {j.estimasi_hari} hari</div>
-                      {j.is_lembur && <Badge className="bg-rose-500 text-white hover:bg-rose-500 mt-1 text-[9px]">LEMBUR</Badge>}
+                      {j.is_lembur && j.status !== "libur" && <Badge className="bg-rose-500 text-white hover:bg-rose-500 mt-1 text-[9px]">LEMBUR</Badge>}
                     </td>
                     <td className="p-2 text-slate-600 hidden md:table-cell max-w-xs">
-                      <div className="line-clamp-2">{j.tugas}</div>
+                      <div className="line-clamp-2">{j.status === "libur" ? <span className="italic text-slate-400">Libur / tidak masuk — pekerjaan bergeser</span> : j.tugas}</div>
                       {j.catatan && <div className="text-[11px] text-amber-700 italic mt-0.5">📝 {j.catatan}</div>}
                     </td>
-                    <td className="p-2 text-center">
-                      <button
-                        onClick={() => canEdit && toggleStatus(j)}
-                        disabled={!canEdit}
-                        className={`text-xs font-bold px-2 py-1 rounded-full transition ${
-                          j.status === "selesai" ? "bg-emerald-500 text-white hover:bg-emerald-600" :
-                          j.status === "berjalan" ? "bg-amber-500 text-white hover:bg-amber-600" :
-                          "bg-slate-200 text-slate-600 hover:bg-slate-300"
-                        }`}
-                        data-testid={`jadwal-taman-status-${j.hari_ke}`}
-                      >
-                        {j.status === "selesai" ? "✓ SELESAI" : j.status === "berjalan" ? "⏳ BERJALAN" : "BELUM"}
-                      </button>
-                    </td>
+                    <td className="p-2 text-center">{statusBadge(j)}</td>
                     <td className="p-2 text-right whitespace-nowrap">
                       <div className={`font-black tabular-nums ${j.status === "selesai" ? (j.is_lembur ? "text-rose-700" : "text-emerald-700") : "text-slate-400"}`} style={{ fontFamily: "Poppins, sans-serif" }}>
                         {j.status === "selesai" ? formatIDR(rekap?.upah_harian || 60000) : "—"}
@@ -236,6 +316,12 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
                     </td>
                     {canEdit && (
                       <td className="p-2 text-right whitespace-nowrap">
+                        {j.status !== "libur" && (
+                          <Button size="sm" variant="ghost" title="Tambah 1 hari kerja untuk area ini (jadwal bergeser)" onClick={() => tambahHari(j)} className="h-7 w-7 p-0 text-emerald-700" data-testid={`jadwal-taman-add-day-${j.hari_ke}`}><Plus className="h-3.5 w-3.5" /></Button>
+                        )}
+                        {j.status !== "selesai" && j.status !== "libur" && (
+                          <Button size="sm" variant="ghost" title="Tandai LIBUR / tidak masuk (jadwal bergeser)" onClick={() => markLibur(j)} className="h-7 w-7 p-0 text-slate-500" data-testid={`jadwal-taman-libur-${j.hari_ke}`}><CalendarOff className="h-3.5 w-3.5" /></Button>
+                        )}
                         <Button size="sm" variant="ghost" onClick={() => openEdit(j)} className="h-7 w-7 p-0" data-testid={`jadwal-taman-edit-${j.hari_ke}`}><Edit3 className="h-3.5 w-3.5" /></Button>
                       </td>
                     )}
@@ -267,7 +353,7 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
                 <div>• Hari 15–17: Blok K, L, Taman Depan (2–3 hari) — hari ke-16+ ditandai LEMBUR</div>
                 <div className="pt-1 border-t border-emerald-200 mt-1 font-semibold">Semua entri dapat di-edit inline setelah generate.</div>
               </div>
-              {jadwal.length > 0 && <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">⚠️ {jadwal.length} baris jadwal existing akan DIHAPUS dan diganti dengan yang baru.</div>}
+              {jadwal.length > 0 && <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">⚠️ {jadwal.length} baris jadwal existing akan DIHAPUS dan diganti dengan yang baru. Gunakan <b>Lanjutkan Bulan Berikutnya</b> jika ingin melanjutkan tanpa menghapus.</div>}
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setGenOpen(false)}>Batal</Button>
@@ -292,11 +378,12 @@ const JadwalTaman = ({ petugas, canEdit, onReloadPetugas }) => {
                   <div><Label>Estimasi Hari</Label><Input type="number" min={1} value={editForm.estimasi_hari} onChange={(e) => setEditForm({ ...editForm, estimasi_hari: e.target.value })} /></div>
                   <div><Label>Status</Label>
                     <Select value={editForm.status} onValueChange={(v) => setEditForm({ ...editForm, status: v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectTrigger data-testid="jadwal-taman-edit-status"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="belum">Belum</SelectItem>
                         <SelectItem value="berjalan">Berjalan</SelectItem>
                         <SelectItem value="selesai">Selesai</SelectItem>
+                        <SelectItem value="libur">Libur / Tidak Masuk</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

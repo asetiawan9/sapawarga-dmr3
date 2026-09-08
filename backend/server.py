@@ -199,7 +199,7 @@ class JadwalTamanIn(BaseModel):
     tugas: str = ''
     estimasi_hari: int = 1
     is_lembur: bool = False
-    status: Literal['belum', 'berjalan', 'selesai'] = 'belum'
+    status: Literal['belum', 'berjalan', 'selesai', 'libur'] = 'belum'
     catatan: str = ''
 
 class JadwalTamanPatch(BaseModel):
@@ -210,7 +210,7 @@ class JadwalTamanPatch(BaseModel):
     tugas: Optional[str] = None
     estimasi_hari: Optional[int] = None
     is_lembur: Optional[bool] = None
-    status: Optional[Literal['belum', 'berjalan', 'selesai']] = None
+    status: Optional[Literal['belum', 'berjalan', 'selesai', 'libur']] = None
     catatan: Optional[str] = None
 
 class JadwalTamanGenerateIn(BaseModel):
@@ -837,10 +837,20 @@ async def public_summary():
 
     # Tukang Taman sedang bertugas hari ini (based on jadwal_taman + petugas aktif jenis tukang_taman)
     tukang_taman_today = []
+    tukang_taman_libur_today = []
     jadwal_hari_ini = await db.jadwal_taman.find({'tanggal': tanggal_now}).to_list(50)
     for j in jadwal_hari_ini:
         p = p_map.get(j.get('petugas_id'))
         if not p or p.get('jenis') != 'tukang_taman':
+            continue
+        if j.get('status') == 'libur':
+            tukang_taman_libur_today.append({
+                'nama': p.get('nama', '-'),
+                'foto_profil': p.get('foto', ''),
+                'kontak': p.get('kontak', ''),
+                'area': j.get('area'),
+                'catatan': j.get('catatan', ''),
+            })
             continue
         # Cek absensi hari ini (foto & catatan)
         absen_hari_ini = await db.absensi_layanan.find_one({
@@ -902,6 +912,7 @@ async def public_summary():
         'kegiatan': kegiatan_out,
         'petugas_layanan_recent': petugas_out,
         'tukang_taman_today': tukang_taman_today,
+        'tukang_taman_libur_today': tukang_taman_libur_today,
     }
 
 # ---------- WARGA INFO (per blok) ----------
@@ -1121,6 +1132,109 @@ async def clear_jadwal_taman(petugas_id: str, user=Depends(require_roles('admin'
     r = await db.jadwal_taman.delete_many({'petugas_id': petugas_id})
     return {'ok': True, 'deleted': r.deleted_count}
 
+
+async def _geser_jadwal_setelah(petugas_id: str, setelah_tanggal: str, days: int = 1, renumber: bool = False):
+    """Geser tanggal semua jadwal setelah `setelah_tanggal` sebanyak `days` hari."""
+    from datetime import datetime as _dt, timedelta as _td
+    rows = await db.jadwal_taman.find({'petugas_id': petugas_id, 'tanggal': {'$gt': setelah_tanggal}}).sort('hari_ke', -1).to_list(500)
+    for r in rows:
+        tgl = (_dt.strptime(r['tanggal'], '%Y-%m-%d').date() + _td(days=days)).strftime('%Y-%m-%d')
+        upd = {'tanggal': tgl}
+        if renumber:
+            upd['hari_ke'] = r['hari_ke'] + days
+        await db.jadwal_taman.update_one({'id': r['id']}, {'$set': upd})
+
+
+@api.post('/jadwal-taman/{jid}/libur')
+async def libur_jadwal_taman(jid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    """Tandai baris jadwal sebagai LIBUR / tidak masuk. Semua jadwal berikutnya bergeser +1 hari."""
+    row = await db.jadwal_taman.find_one({'id': jid})
+    if not row:
+        raise HTTPException(404, 'Not found')
+    await db.jadwal_taman.update_one({'id': jid}, {'$set': {'status': 'libur'}})
+    await _geser_jadwal_setelah(row['petugas_id'], row['tanggal'], days=1)
+    return _clean(dict(await db.jadwal_taman.find_one({'id': jid})))
+
+
+class JadwalTamanTambahHariIn(BaseModel):
+    after_id: str
+    catatan: str = ''
+
+
+@api.post('/jadwal-taman/tambah-hari')
+async def tambah_hari_jadwal_taman(data: JadwalTamanTambahHariIn, user=Depends(require_roles('admin', 'super_admin'))):
+    """Sisipkan 1 hari kerja ekstra setelah baris tertentu (area/tugas sama — untuk pekerjaan yang
+    ternyata butuh 4-5 hari). Semua jadwal berikutnya bergeser +1 hari dan nomor hari di-renumber."""
+    from datetime import datetime as _dt, timedelta as _td
+    row = await db.jadwal_taman.find_one({'id': data.after_id})
+    if not row:
+        raise HTTPException(404, 'Jadwal acuan tidak ditemukan')
+    await _geser_jadwal_setelah(row['petugas_id'], row['tanggal'], days=1, renumber=True)
+    tgl = (_dt.strptime(row['tanggal'], '%Y-%m-%d').date() + _td(days=1)).strftime('%Y-%m-%d')
+    doc = {
+        'id': str(uuid.uuid4()),
+        'petugas_id': row['petugas_id'],
+        'hari_ke': row['hari_ke'] + 1,
+        'tanggal': tgl,
+        'jam': row.get('jam', '07:00'),
+        'area': row.get('area', ''),
+        'tugas': row.get('tugas', ''),
+        'estimasi_hari': row.get('estimasi_hari', 1),
+        'is_lembur': row.get('is_lembur', False),
+        'status': 'belum',
+        'catatan': data.catatan,
+        'created_at': now_utc().isoformat(),
+    }
+    await db.jadwal_taman.insert_one(doc)
+    doc.pop('_id', None)
+    return {'ok': True, 'jadwal': _clean(dict(doc))}
+
+
+class JadwalTamanLanjutIn(BaseModel):
+    petugas_id: str
+    jam_default: str = '07:00'
+
+
+@api.post('/jadwal-taman/lanjutkan')
+async def lanjutkan_jadwal_taman(data: JadwalTamanLanjutIn, user=Depends(require_roles('admin', 'super_admin'))):
+    """Lanjutkan rotasi ke siklus berikutnya (bulan berikutnya): tanggal mulai = sehari setelah
+    jadwal terakhir, nomor hari berlanjut, dan semua hari siklus baru dihitung NORMAL (bukan lembur)."""
+    from datetime import datetime as _dt, timedelta as _td
+    petugas = await db.petugas_layanan.find_one({'id': data.petugas_id})
+    if not petugas:
+        raise HTTPException(404, 'Petugas tidak ditemukan')
+    if petugas.get('jenis') != 'tukang_taman':
+        raise HTTPException(400, 'Hanya berlaku untuk petugas jenis tukang_taman')
+    last_rows = await db.jadwal_taman.find({'petugas_id': data.petugas_id}).sort('hari_ke', -1).to_list(1)
+    if not last_rows:
+        raise HTTPException(400, 'Belum ada jadwal — gunakan Generate Jadwal Kerja terlebih dahulu')
+    last = last_rows[0]
+    cycle = sum(t['estimasi_hari'] for t in JADWAL_TAMAN_TEMPLATE)
+    start_hari = last['hari_ke'] + 1
+    start_date = _dt.strptime(last['tanggal'], '%Y-%m-%d').date() + _td(days=1)
+    docs = []
+    for i in range(cycle):
+        hari_ke = start_hari + i
+        tpl = _template_for_hari(((hari_ke - 1) % cycle) + 1)
+        tgl = start_date + _td(days=i)
+        docs.append({
+            'id': str(uuid.uuid4()),
+            'petugas_id': data.petugas_id,
+            'hari_ke': hari_ke,
+            'tanggal': tgl.strftime('%Y-%m-%d'),
+            'jam': data.jam_default,
+            'area': tpl['area'],
+            'tugas': tpl['tugas'],
+            'estimasi_hari': tpl['estimasi_hari'],
+            'is_lembur': False,
+            'status': 'belum',
+            'catatan': '',
+            'created_at': now_utc().isoformat(),
+        })
+    if docs:
+        await db.jadwal_taman.insert_many(docs)
+    return {'ok': True, 'count': len(docs), 'mulai_hari_ke': start_hari}
+
 @api.get('/jadwal-taman/rekap/{petugas_id}')
 async def rekap_jadwal_taman(petugas_id: str, user=Depends(get_current_user)):
     """Ringkasan upah tukang taman: hari kerja normal, lembur, dan total upah harian.
@@ -1130,8 +1244,9 @@ async def rekap_jadwal_taman(petugas_id: str, user=Depends(get_current_user)):
     s = await db.settings.find_one({'id': 'app'}) or {}
     upah_harian = int(s.get('upahHarianTukangTaman') or 60000)
     total_hari = len(rows)
-    hari_normal = sum(1 for r in rows if not r.get('is_lembur'))
-    hari_lembur = sum(1 for r in rows if r.get('is_lembur'))
+    hari_libur = sum(1 for r in rows if r.get('status') == 'libur')
+    hari_normal = sum(1 for r in rows if not r.get('is_lembur') and r.get('status') != 'libur')
+    hari_lembur = sum(1 for r in rows if r.get('is_lembur') and r.get('status') != 'libur')
     hari_selesai = sum(1 for r in rows if r.get('status') == 'selesai')
     hari_selesai_normal = sum(1 for r in rows if r.get('status') == 'selesai' and not r.get('is_lembur'))
     hari_selesai_lembur = sum(1 for r in rows if r.get('status') == 'selesai' and r.get('is_lembur'))
@@ -1141,6 +1256,7 @@ async def rekap_jadwal_taman(petugas_id: str, user=Depends(get_current_user)):
         'petugas_id': petugas_id,
         'upah_harian': upah_harian,
         'total_hari': total_hari,
+        'hari_libur': hari_libur,
         'hari_normal': hari_normal,
         'hari_lembur': hari_lembur,
         'hari_selesai': hari_selesai,
