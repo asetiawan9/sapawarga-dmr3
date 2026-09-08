@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "./Pengumuman";
-import { ShieldCheck, Sun, Moon, Edit3, RefreshCw, Users as UsersIcon, X, FileText, FileSpreadsheet, FileDown, ClipboardList } from "lucide-react";
+import { ShieldCheck, Sun, Moon, Edit3, RefreshCw, Users as UsersIcon, X, FileText, FileSpreadsheet, FileDown, ClipboardList, CircleDollarSign, Loader2, Check, Wallet, ReceiptText } from "lucide-react";
 import { Card, CardContent } from "../components/ui/card";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
 import { Textarea } from "../components/ui/textarea";
 import { useApp } from "../context/AppContext";
-import { satpamAPI } from "../lib/api";
+import { satpamAPI, satpamPayrollAPI, kasbonSatpamAPI, settingsAPI } from "../lib/api";
 import { exportToExcel, exportToPDF, exportToWord } from "../lib/exportUtils";
 import LaporanKegiatanDialog from "../components/LaporanKegiatanDialog";
 import { getWIBParts } from "../components/WIBClock";
@@ -48,7 +48,7 @@ const parseTanggal = (iso) => {
 const GroupColor = { G1: "bg-emerald-100 text-emerald-800 border-emerald-200", G2: "bg-blue-100 text-blue-800 border-blue-200", G3: "bg-amber-100 text-amber-800 border-amber-200" };
 
 const JadwalSatpam = () => {
-  const { user } = useApp();
+  const { user, theme, updateTheme } = useApp();
   const canEdit = user.role === "admin" || user.role === "super_admin";
   const [items, setItems] = useState([]);
   const [groups, setGroups] = useState({});
@@ -241,6 +241,8 @@ const JadwalSatpam = () => {
         {!loading && grouped.length === 0 && <div className="text-center py-10 text-slate-400">Belum ada jadwal untuk bulan ini</div>}
       </div>
 
+      <SatpamPayroll bulan={bulan} bulanLabel={bulanLabel} canEdit={canEdit} theme={theme} updateTheme={updateTheme} />
+
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>
           <DialogHeader><DialogTitle>Edit Jadwal — {editing ? `${editing.shift.toUpperCase()} ${editing.tanggal}` : ""}</DialogTitle></DialogHeader>
@@ -268,6 +270,299 @@ const JadwalSatpam = () => {
 
       <LaporanKegiatanDialog open={!!lapPrefill} onOpenChange={() => setLapPrefill(null)} prefill={lapPrefill} />
     </div>
+  );
+};
+
+const formatIDRp = (n) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(Number(n) || 0);
+
+const loadImageDataUrl = (url) => new Promise((resolve) => {
+  if (!url) return resolve(null);
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => {
+    try {
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      c.getContext("2d").drawImage(img, 0, 0);
+      resolve(c.toDataURL("image/png"));
+    } catch { resolve(null); }
+  };
+  img.onerror = () => resolve(null);
+  img.src = url;
+});
+
+const SatpamPayroll = ({ bulan, bulanLabel, canEdit, theme, updateTheme }) => {
+  const [payroll, setPayroll] = useState(null);
+  const [loadingP, setLoadingP] = useState(false);
+  const [rates, setRates] = useState({ pagi: theme?.upahSatpamPagi ?? 50000, malam: theme?.upahSatpamMalam ?? 65000, bonus: theme?.bonusKomandanSatpam ?? 300000 });
+  const [savingRates, setSavingRates] = useState(false);
+  const [kasbonFor, setKasbonFor] = useState(null);
+  const [kasbonList, setKasbonList] = useState([]);
+  const [kasbonForm, setKasbonForm] = useState({ jumlah: "", keterangan: "" });
+  const [savingKasbon, setSavingKasbon] = useState(false);
+  const [slipFor, setSlipFor] = useState(null);
+
+  useEffect(() => {
+    setRates({ pagi: theme?.upahSatpamPagi ?? 50000, malam: theme?.upahSatpamMalam ?? 65000, bonus: theme?.bonusKomandanSatpam ?? 300000 });
+  }, [theme?.upahSatpamPagi, theme?.upahSatpamMalam, theme?.bonusKomandanSatpam]);
+
+  const load = () => {
+    setLoadingP(true);
+    satpamPayrollAPI.get(bulan).then(setPayroll).catch(() => setPayroll(null)).finally(() => setLoadingP(false));
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [bulan]);
+
+  const ratesDirty = payroll && (parseInt(rates.pagi) !== payroll.upah_satpam_pagi || parseInt(rates.malam) !== payroll.upah_satpam_malam || parseInt(rates.bonus) !== payroll.bonus_komandan);
+
+  const saveRates = async () => {
+    setSavingRates(true);
+    try {
+      const payload = { upahSatpamPagi: parseInt(rates.pagi) || 0, upahSatpamMalam: parseInt(rates.malam) || 0, bonusKomandanSatpam: parseInt(rates.bonus) || 0 };
+      await settingsAPI.update(payload);
+      await updateTheme(payload);
+      toast.success("Tarif upah diperbarui"); load();
+    } catch { toast.error("Gagal simpan tarif"); }
+    finally { setSavingRates(false); }
+  };
+
+  const refreshKasbonList = (nama) => kasbonSatpamAPI.list(bulan).then((l) => setKasbonList(l.filter((k) => k.personel === nama))).catch(() => {});
+  const openKasbon = (nama) => { setKasbonFor(nama); setKasbonForm({ jumlah: "", keterangan: "" }); refreshKasbonList(nama); };
+  const addKasbon = async () => {
+    const jml = parseInt(kasbonForm.jumlah) || 0;
+    if (jml <= 0) { toast.error("Jumlah kasbon harus lebih dari 0"); return; }
+    setSavingKasbon(true);
+    try {
+      await kasbonSatpamAPI.add({ bulan, personel: kasbonFor, jumlah: jml, keterangan: kasbonForm.keterangan });
+      toast.success("Kasbon dicatat — otomatis memotong gaji");
+      setKasbonForm({ jumlah: "", keterangan: "" });
+      refreshKasbonList(kasbonFor); load();
+    } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
+    finally { setSavingKasbon(false); }
+  };
+  const delKasbon = async (id) => {
+    if (!window.confirm("Hapus kasbon ini?")) return;
+    try { await kasbonSatpamAPI.remove(id); toast.success("Dihapus"); refreshKasbonList(kasbonFor); load(); }
+    catch { toast.error("Gagal"); }
+  };
+
+  const logoAbs = theme?.logo ? (theme.logo.startsWith("http") ? theme.logo : `${window.location.origin}${theme.logo}`) : "";
+
+  const slipData = (p) => ({
+    headers: ["Uraian", "Perhitungan", "Jumlah"],
+    rows: [
+      ["Shift Pagi", `${p.shift_pagi} shift × ${formatIDRp(payroll.upah_satpam_pagi)}`, formatIDRp(p.upah_pagi)],
+      ["Shift Malam", `${p.shift_malam} shift × ${formatIDRp(payroll.upah_satpam_malam)}`, formatIDRp(p.upah_malam)],
+      ["Tunjangan Komandan Regu", p.is_komandan ? "Komandan Regu Satpam" : "-", p.bonus ? formatIDRp(p.bonus) : "-"],
+      ["TOTAL UPAH", "", formatIDRp(p.total)],
+      ["Potongan Kasbon", "", p.kasbon ? `- ${formatIDRp(p.kasbon)}` : "-"],
+      ["GAJI BERSIH (SISA)", "", formatIDRp(p.sisa)],
+    ],
+    summary: [["Nama", p.nama], ["Jabatan", p.is_komandan ? "Komandan Regu" : "Anggota"], ["Grup", p.group_key || "-"], ["Periode", bulanLabel]],
+  });
+
+  const downloadSlip = async (p, kind) => {
+    const { headers, rows, summary } = slipData(p);
+    const title = `SLIP GAJI SATPAM — ${p.nama}`;
+    const subtitle = `Periode ${bulanLabel} • Warga RT DM Residence Garut`;
+    const safe = p.nama.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    if (kind === "xlsx") exportToExcel({ filename: `slip-gaji-${safe}-${bulan}.xlsx`, sheetName: `Slip ${p.nama}`.slice(0, 31), headers, rows, summaryRows: summary });
+    else if (kind === "pdf") { const logo = await loadImageDataUrl(logoAbs); exportToPDF({ filename: `slip-gaji-${safe}-${bulan}.pdf`, title, subtitle, headers, rows, summary, orientation: "portrait", logoDataUrl: logo || "" }); }
+    else exportToWord({ filename: `slip-gaji-${safe}-${bulan}.doc`, title, subtitle, headers, rows, summary, logoUrl: logoAbs });
+    toast.success(`Slip gaji ${kind.toUpperCase()} diunduh`);
+  };
+
+  const downloadRincian = async (kind) => {
+    if (!payroll?.items?.length) { toast.error("Tidak ada data"); return; }
+    const moneyCols = [3, 5, 6, 7, 8, 9];
+    const headers = ["Personel", "Grup", "Shift Pagi", "Upah Pagi", "Shift Malam", "Upah Malam", "Bonus Komandan", "Total Upah", "Potongan Kasbon", "Sisa (Gaji Bersih)"];
+    const rows = payroll.items.map((p) => [p.nama + (p.is_komandan ? " (Komandan)" : ""), p.group_key || "-", p.shift_pagi, p.upah_pagi, p.shift_malam, p.upah_malam, p.bonus, p.total, p.kasbon, p.sisa]);
+    const summary = [
+      ["Periode", bulanLabel],
+      ["Tarif Pagi / Malam", `${formatIDRp(payroll.upah_satpam_pagi)} / ${formatIDRp(payroll.upah_satpam_malam)}`],
+      ["Bonus Komandan Regu", formatIDRp(payroll.bonus_komandan)],
+      ["TOTAL UPAH", formatIDRp(payroll.grand_total)],
+      ["TOTAL POTONGAN KASBON", formatIDRp(payroll.grand_kasbon)],
+      ["TOTAL SISA (DIBAYARKAN)", formatIDRp(payroll.grand_sisa)],
+    ];
+    const title = `Rincian Upah Satpam — ${bulanLabel}`;
+    const subtitle = "Perhitungan: jumlah shift × tarif + bonus komandan − kasbon • Warga RT DM Residence Garut";
+    if (kind === "xlsx") exportToExcel({ filename: `rincian-upah-satpam-${bulan}.xlsx`, sheetName: "Rincian Upah Satpam", headers, rows, summaryRows: summary });
+    else if (kind === "pdf") { const logo = await loadImageDataUrl(logoAbs); exportToPDF({ filename: `rincian-upah-satpam-${bulan}.pdf`, title, subtitle, headers, rows, summary, orientation: "landscape", numericCols: moneyCols, logoDataUrl: logo || "" }); }
+    else exportToWord({ filename: `rincian-upah-satpam-${bulan}.doc`, title, subtitle, headers, rows: rows.map((r) => r.map((c, ci) => (typeof c === "number" && moneyCols.includes(ci) ? formatIDRp(c) : c))), summary, logoUrl: logoAbs });
+    toast.success(`Rincian ${kind.toUpperCase()} diunduh`);
+  };
+
+  return (
+    <Card className="border-emerald-200 mt-2" data-testid="satpam-payroll-card">
+      <CardContent className="p-5 space-y-4">
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="h-9 w-9 rounded-lg bg-emerald-100 grid place-items-center"><CircleDollarSign className="h-5 w-5 text-emerald-700" /></div>
+          <div className="flex-1 min-w-0">
+            <h3 className="font-bold text-slate-800" style={{ fontFamily: "Poppins, sans-serif" }}>Perhitungan Upah Satpam — {bulanLabel}</h3>
+            <p className="text-xs text-slate-500">Jumlah shift × tarif + tunjangan Komandan Regu − potongan kasbon</p>
+          </div>
+          {canEdit && (
+            <div className="flex gap-1.5 items-center" data-testid="payroll-export-bar">
+              <span className="text-xs font-bold text-slate-700 hidden sm:inline">Rincian:</span>
+              <Button variant="outline" size="sm" onClick={() => downloadRincian("pdf")} data-testid="payroll-export-pdf"><FileText className="h-3.5 w-3.5 mr-1 text-rose-600" />PDF</Button>
+              <Button variant="outline" size="sm" onClick={() => downloadRincian("docx")} data-testid="payroll-export-docx"><FileDown className="h-3.5 w-3.5 mr-1 text-blue-600" />Word</Button>
+              <Button variant="outline" size="sm" onClick={() => downloadRincian("xlsx")} data-testid="payroll-export-xlsx"><FileSpreadsheet className="h-3.5 w-3.5 mr-1 text-emerald-600" />Excel</Button>
+            </div>
+          )}
+        </div>
+
+        {/* Tarif Editable */}
+        <div className="rounded-xl border-2 border-amber-200 bg-amber-50/60 p-3 flex items-center gap-3 flex-wrap">
+          <Wallet className="h-5 w-5 text-amber-700" />
+          <div className="flex items-center gap-1.5">
+            <Label className="text-xs font-bold text-amber-900 whitespace-nowrap">Upah Pagi:</Label>
+            <Input type="number" value={rates.pagi} onChange={(e) => setRates({ ...rates, pagi: e.target.value })} className="w-32 tabular-nums font-mono h-8" disabled={!canEdit} data-testid="payroll-rate-pagi" />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Label className="text-xs font-bold text-amber-900 whitespace-nowrap">Upah Malam:</Label>
+            <Input type="number" value={rates.malam} onChange={(e) => setRates({ ...rates, malam: e.target.value })} className="w-32 tabular-nums font-mono h-8" disabled={!canEdit} data-testid="payroll-rate-malam" />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Label className="text-xs font-bold text-amber-900 whitespace-nowrap">Bonus Komandan/bln:</Label>
+            <Input type="number" value={rates.bonus} onChange={(e) => setRates({ ...rates, bonus: e.target.value })} className="w-32 tabular-nums font-mono h-8" disabled={!canEdit} data-testid="payroll-rate-bonus" />
+          </div>
+          {canEdit && ratesDirty && (
+            <Button size="sm" onClick={saveRates} disabled={savingRates} className="brand-btn h-8" data-testid="payroll-rates-save">
+              {savingRates ? <><Loader2 className="h-3 w-3 mr-1 animate-spin" />Menyimpan...</> : <><Check className="h-3 w-3 mr-1" />Simpan Tarif</>}
+            </Button>
+          )}
+        </div>
+
+        {loadingP ? (
+          <div className="text-center py-8 text-slate-400"><Loader2 className="h-5 w-5 animate-spin inline mr-1" />Menghitung upah...</div>
+        ) : !payroll?.items?.length ? (
+          <div className="text-center py-8 text-slate-400 text-sm">Belum ada data personel/jadwal untuk bulan ini.</div>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border">
+            <table className="w-full text-sm">
+              <thead className="bg-emerald-700 text-white">
+                <tr>
+                  <th className="p-2 text-left">Personel</th>
+                  <th className="p-2 text-center">Pagi</th>
+                  <th className="p-2 text-center">Malam</th>
+                  <th className="p-2 text-right">Bonus</th>
+                  <th className="p-2 text-right">Total Upah</th>
+                  <th className="p-2 text-right">Kasbon</th>
+                  <th className="p-2 text-right">Sisa (Gaji Bersih)</th>
+                  {canEdit && <th className="p-2 text-right">Aksi</th>}
+                </tr>
+              </thead>
+              <tbody data-testid="payroll-table">
+                {payroll.items.map((p) => (
+                  <tr key={p.nama} className="border-t border-emerald-100">
+                    <td className="p-2">
+                      <div className="font-bold text-slate-800">{p.nama}</div>
+                      <div className="flex gap-1 mt-0.5">
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold ${GroupColor[p.group_key] || ""}`}>{p.group_key || "-"}</span>
+                        {p.is_komandan && <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 text-[9px]">KOMANDAN REGU</Badge>}
+                      </div>
+                    </td>
+                    <td className="p-2 text-center whitespace-nowrap"><div className="font-bold tabular-nums">{p.shift_pagi}×</div><div className="text-[11px] text-slate-500 tabular-nums">{formatIDRp(p.upah_pagi)}</div></td>
+                    <td className="p-2 text-center whitespace-nowrap"><div className="font-bold tabular-nums">{p.shift_malam}×</div><div className="text-[11px] text-slate-500 tabular-nums">{formatIDRp(p.upah_malam)}</div></td>
+                    <td className="p-2 text-right tabular-nums text-amber-700 font-semibold">{p.bonus ? formatIDRp(p.bonus) : "—"}</td>
+                    <td className="p-2 text-right tabular-nums font-black text-emerald-700" style={{ fontFamily: "Poppins, sans-serif" }}>{formatIDRp(p.total)}</td>
+                    <td className="p-2 text-right tabular-nums text-rose-600 font-semibold">{p.kasbon ? `- ${formatIDRp(p.kasbon)}` : "—"}</td>
+                    <td className="p-2 text-right tabular-nums font-black brand-text" style={{ fontFamily: "Poppins, sans-serif" }}>{formatIDRp(p.sisa)}</td>
+                    {canEdit && (
+                      <td className="p-2 text-right whitespace-nowrap">
+                        <Button size="sm" variant="ghost" title="Kelola Kasbon" onClick={() => openKasbon(p.nama)} className="h-7 w-7 p-0 text-rose-600" data-testid={`payroll-kasbon-${p.nama.replace(/\s+/g, "-")}`}><Wallet className="h-3.5 w-3.5" /></Button>
+                        <Button size="sm" variant="ghost" title="Slip Gaji" onClick={() => setSlipFor(p)} className="h-7 w-7 p-0 text-emerald-700" data-testid={`payroll-slip-${p.nama.replace(/\s+/g, "-")}`}><ReceiptText className="h-3.5 w-3.5" /></Button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+                <tr className="border-t-2 border-emerald-300 bg-emerald-50/70 font-bold">
+                  <td className="p-2">TOTAL</td>
+                  <td className="p-2 text-center tabular-nums">{payroll.items.reduce((a, b) => a + b.shift_pagi, 0)}</td>
+                  <td className="p-2 text-center tabular-nums">{payroll.items.reduce((a, b) => a + b.shift_malam, 0)}</td>
+                  <td className="p-2 text-right tabular-nums">{formatIDRp(payroll.items.reduce((a, b) => a + b.bonus, 0))}</td>
+                  <td className="p-2 text-right tabular-nums text-emerald-800">{formatIDRp(payroll.grand_total)}</td>
+                  <td className="p-2 text-right tabular-nums text-rose-700">- {formatIDRp(payroll.grand_kasbon)}</td>
+                  <td className="p-2 text-right tabular-nums brand-text">{formatIDRp(payroll.grand_sisa)}</td>
+                  {canEdit && <td />}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Dialog Kasbon */}
+        <Dialog open={!!kasbonFor} onOpenChange={() => setKasbonFor(null)}>
+          <DialogContent>
+            <DialogHeader><DialogTitle className="flex items-center gap-2"><Wallet className="h-5 w-5 text-rose-600" />Kasbon — {kasbonFor} ({bulanLabel})</DialogTitle></DialogHeader>
+            <div className="space-y-3">
+              {kasbonList.length > 0 && (
+                <div className="space-y-1.5" data-testid="kasbon-list">
+                  {kasbonList.map((k) => (
+                    <div key={k.id} className="flex items-center gap-2 rounded-lg border bg-white p-2 text-sm">
+                      <div className="flex-1 min-w-0">
+                        <span className="font-bold text-rose-700 tabular-nums">{formatIDRp(k.jumlah)}</span>
+                        {k.keterangan && <span className="text-slate-600"> — {k.keterangan}</span>}
+                        <div className="text-[10px] text-slate-400">oleh {k.created_by || "admin"}</div>
+                      </div>
+                      <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-600" onClick={() => delKasbon(k.id)} data-testid={`kasbon-delete-${k.id}`}><X className="h-3.5 w-3.5" /></Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <div><Label>Jumlah (Rp) *</Label><Input type="number" value={kasbonForm.jumlah} onChange={(e) => setKasbonForm({ ...kasbonForm, jumlah: e.target.value })} placeholder="100000" data-testid="kasbon-jumlah-input" /></div>
+                <div><Label>Keterangan</Label><Input value={kasbonForm.keterangan} onChange={(e) => setKasbonForm({ ...kasbonForm, keterangan: e.target.value })} placeholder="Keperluan..." data-testid="kasbon-keterangan-input" /></div>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setKasbonFor(null)}>Tutup</Button>
+              <Button className="brand-btn" onClick={addKasbon} disabled={savingKasbon} data-testid="kasbon-add-btn">
+                {savingKasbon ? <><Loader2 className="h-4 w-4 mr-1 animate-spin" />Menyimpan...</> : "Tambah Kasbon"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Dialog Slip Gaji */}
+        <Dialog open={!!slipFor} onOpenChange={() => setSlipFor(null)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader><DialogTitle className="flex items-center gap-2"><ReceiptText className="h-5 w-5 text-emerald-700" />Slip Gaji — {slipFor?.nama}</DialogTitle></DialogHeader>
+            {slipFor && payroll && (
+              <div className="space-y-3">
+                <div className="rounded-xl border-2 border-emerald-200 overflow-hidden">
+                  <div className="bg-emerald-700 text-white p-3 flex items-center gap-3">
+                    {theme?.logo && <img src={theme.logo} alt="logo" className="h-10 w-10 rounded-full object-cover bg-white p-0.5" />}
+                    <div>
+                      <div className="font-black text-sm" style={{ fontFamily: "Poppins, sans-serif" }}>{theme?.appName || "WARGA RT DM RESIDENCE"}</div>
+                      <div className="text-[11px] opacity-90">Slip Gaji Satpam • {bulanLabel}</div>
+                    </div>
+                  </div>
+                  <div className="p-3 bg-white">
+                    <table className="w-full text-xs" data-testid="slip-preview">
+                      <tbody>
+                        {slipData(slipFor).rows.map((r, i) => (
+                          <tr key={i} className={`border-b border-slate-100 ${i >= 3 ? "font-bold" : ""} ${i === 5 ? "bg-emerald-50 text-emerald-800" : ""}`}>
+                            <td className="py-1.5 pr-2">{r[0]}</td>
+                            <td className="py-1.5 pr-2 text-slate-500">{r[1]}</td>
+                            <td className="py-1.5 text-right tabular-nums">{r[2]}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div className="flex gap-2" data-testid="slip-download-bar">
+                  <Button className="flex-1 brand-btn" size="sm" onClick={() => downloadSlip(slipFor, "pdf")} data-testid="slip-download-pdf"><FileText className="h-3.5 w-3.5 mr-1" />PDF</Button>
+                  <Button className="flex-1 brand-btn" size="sm" onClick={() => downloadSlip(slipFor, "docx")} data-testid="slip-download-docx"><FileDown className="h-3.5 w-3.5 mr-1" />Word</Button>
+                  <Button className="flex-1 brand-btn" size="sm" onClick={() => downloadSlip(slipFor, "xlsx")} data-testid="slip-download-xlsx"><FileSpreadsheet className="h-3.5 w-3.5 mr-1" />Excel</Button>
+                </div>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+      </CardContent>
+    </Card>
   );
 };
 

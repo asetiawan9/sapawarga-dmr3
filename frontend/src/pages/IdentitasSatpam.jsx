@@ -12,7 +12,7 @@ import { satpamPersonelAPI } from "../lib/api";
 import { useApp } from "../context/AppContext";
 import { toast } from "sonner";
 
-const emptyForm = { nama: "", kontak: "", group_key: "G1", foto: "" };
+const emptyForm = { nama: "", kontak: "", group_key: "G1", foto: "", is_komandan: false };
 const GROUP_COLOR = { G1: "bg-emerald-100 text-emerald-800 border-emerald-200", G2: "bg-blue-100 text-blue-800 border-blue-200", G3: "bg-amber-100 text-amber-800 border-amber-200" };
 const GROUP_NAME = { G1: "GROUP 1", G2: "GROUP 2", G3: "GROUP 3" };
 
@@ -28,7 +28,7 @@ const IdentitasSatpam = () => {
   useEffect(() => { load(); }, []);
 
   const openNew = () => { setEditing(null); setForm(emptyForm); setOpen(true); };
-  const openEdit = (p) => { setEditing(p); setForm({ nama: p.nama, kontak: p.kontak || "", group_key: p.group_key || "G1", foto: p.foto || "" }); setOpen(true); };
+  const openEdit = (p) => { setEditing(p); setForm({ nama: p.nama, kontak: p.kontak || "", group_key: p.group_key || "G1", foto: p.foto || "", is_komandan: !!p.is_komandan }); setOpen(true); };
 
   const handleFile = (e) => {
     const f = e.target.files?.[0]; if (!f) return;
@@ -71,6 +71,10 @@ const IdentitasSatpam = () => {
                   <div><Label>Nomor Kontak / WA</Label><Input value={form.kontak} onChange={(e) => setForm({ ...form, kontak: e.target.value })} placeholder="0812-xxxx-xxxx" /></div>
                   <div><Label>Group</Label><Select value={form.group_key} onValueChange={(v) => setForm({ ...form, group_key: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="G1">GROUP 1</SelectItem><SelectItem value="G2">GROUP 2</SelectItem><SelectItem value="G3">GROUP 3</SelectItem></SelectContent></Select></div>
                 </div>
+                <label className="flex items-center gap-2 text-sm text-slate-700">
+                  <input type="checkbox" checked={!!form.is_komandan} onChange={(e) => setForm({ ...form, is_komandan: e.target.checked })} data-testid="personel-komandan-check" />
+                  Jadikan <b>Komandan Regu</b> (mendapat tunjangan tambahan bulanan)
+                </label>
               </div>
               <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Batal</Button><Button onClick={submit} className="brand-btn">{editing ? "Simpan" : "Tambah"}</Button></DialogFooter>
             </DialogContent>
@@ -92,7 +96,7 @@ const IdentitasSatpam = () => {
                   <div key={p.id} className="flex items-center gap-3 p-3 rounded-lg bg-slate-50 border border-slate-100">
                     {p.foto ? <img src={p.foto} alt={p.nama} className="h-12 w-12 rounded-full object-cover ring-2 ring-white shadow" /> : <div className="h-12 w-12 rounded-full bg-slate-200 grid place-items-center"><UserIcon className="h-6 w-6 text-slate-400" /></div>}
                     <div className="flex-1 min-w-0">
-                      <div className="font-semibold text-slate-800 truncate">{p.nama}</div>
+                      <div className="font-semibold text-slate-800 truncate">{p.nama} {p.is_komandan && <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 text-[9px] ml-1" data-testid={`badge-komandan-${p.nama.replace(/\s+/g, "-")}`}>KOMANDAN</Badge>}</div>
                       {p.kontak && <a href={`tel:${p.kontak.replace(/[^0-9]/g, "")}`} className="text-xs text-emerald-700 flex items-center gap-1 font-mono"><Phone className="h-3 w-3" />{p.kontak}</a>}
                     </div>
                     {canEdit && <div className="flex flex-col"><Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => openEdit(p)}><Edit3 className="h-3.5 w-3.5" /></Button>{user.role === "super_admin" && <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-600" onClick={() => remove(p.id)}><Trash2 className="h-3.5 w-3.5" /></Button>}</div>}

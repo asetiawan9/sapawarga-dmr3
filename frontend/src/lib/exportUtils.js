@@ -46,11 +46,13 @@ export const exportToExcel = ({ filename, sheetName, headers, rows, summaryRows 
  * Export to Word (.doc via HTML — MS Word opens HTML natively)
  * Simple approach that requires no additional npm packages.
  */
-export const exportToWord = ({ filename, title, subtitle = "", orgName = "WARGA RT DM RESIDENCE", headers, rows, summary = [] }) => {
+export const exportToWord = ({ filename, title, subtitle = "", orgName = "WARGA RT DM RESIDENCE", headers, rows, summary = [], logoUrl = "" }) => {
   const summaryHtml = summary.length
     ? `<table style="width:100%;margin-bottom:12px;border-collapse:collapse;">${summary.map(([k, v]) => `<tr><td style="padding:3px 8px;font-weight:bold;width:180px;">${k}</td><td style="padding:3px 8px;">${v}</td></tr>`).join("")}</table>`
     : "";
+  const logoHtml = logoUrl ? `<div style="text-align:center;margin-bottom:6px;"><img src="${logoUrl}" style="height:64px;" /></div>` : "";
   const bodyHtml = `
+    ${logoHtml}
     <h2 style="text-align:center;margin:0;">${orgName}</h2>
     <h3 style="text-align:center;margin:4px 0 12px 0;">${title}</h3>
     ${subtitle ? `<p style="text-align:center;font-size:11px;color:#555;">${subtitle}</p>` : ""}
@@ -106,25 +108,43 @@ export const exportToPDF = ({
   orientation = "landscape",
   footer = "",
   numericCols = [],
+  logoDataUrl = "",
 }) => {
   const doc = new jsPDF({ orientation, unit: "pt", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
 
-  // Header
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
-  doc.text(orgName, pageWidth / 2, 40, { align: "center" });
-  doc.setFontSize(12);
-  doc.text(title, pageWidth / 2, 58, { align: "center" });
-  if (subtitle) {
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(9);
-    doc.setTextColor(90);
-    doc.text(subtitle, pageWidth / 2, 74, { align: "center" });
-    doc.setTextColor(0);
+  // Header (optional centered logo above org name)
+  let cursorY;
+  if (logoDataUrl) {
+    try { doc.addImage(logoDataUrl, "PNG", pageWidth / 2 - 24, 14, 48, 48); } catch (e) { /* logo optional */ }
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(14);
+    doc.text(orgName, pageWidth / 2, 76, { align: "center" });
+    doc.setFontSize(12);
+    doc.text(title, pageWidth / 2, 94, { align: "center" });
+    if (subtitle) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(90);
+      doc.text(subtitle, pageWidth / 2, 110, { align: "center" });
+      doc.setTextColor(0);
+    }
+    cursorY = subtitle ? 126 : 114;
+  } else {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(14);
+    doc.text(orgName, pageWidth / 2, 40, { align: "center" });
+    doc.setFontSize(12);
+    doc.text(title, pageWidth / 2, 58, { align: "center" });
+    if (subtitle) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(90);
+      doc.text(subtitle, pageWidth / 2, 74, { align: "center" });
+      doc.setTextColor(0);
+    }
+    cursorY = subtitle ? 90 : 78;
   }
-
-  let cursorY = subtitle ? 90 : 78;
 
   // Summary rows (key/value pairs)
   if (summary.length) {

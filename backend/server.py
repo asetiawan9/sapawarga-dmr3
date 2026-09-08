@@ -105,6 +105,9 @@ class SettingsIn(BaseModel):
     bankHolder: Optional[str] = None
     saldoAwalKas: Optional[int] = None
     upahHarianTukangTaman: Optional[int] = None
+    upahSatpamPagi: Optional[int] = None
+    upahSatpamMalam: Optional[int] = None
+    bonusKomandanSatpam: Optional[int] = None
 
 class WargaInfoIn(BaseModel):
     blok: str
@@ -343,12 +346,14 @@ class SatpamPersonelIn(BaseModel):
     kontak: str = ''
     group_key: str = 'G1'
     foto: str = ''
+    is_komandan: bool = False
 
 class SatpamPersonelPatch(BaseModel):
     nama: Optional[str] = None
     kontak: Optional[str] = None
     group_key: Optional[str] = None
     foto: Optional[str] = None
+    is_komandan: Optional[bool] = None
 
 class JadwalSatpamPatch(BaseModel):
     group_key: Optional[str] = None
@@ -467,6 +472,9 @@ async def seed():
     if await db.satpam_personel.count_documents({}) == 0:
         await db.satpam_personel.insert_many([{**p, 'id': str(uuid.uuid4())} for p in SEED_SATPAM_PERSONEL])
         logger.info('Satpam personel seeded')
+    # Migration: tandai komandan regu default bila field belum ada
+    await db.satpam_personel.update_many({'nama': 'Mang Iki', 'is_komandan': {'$exists': False}}, {'$set': {'is_komandan': True}})
+    await db.satpam_personel.update_many({'is_komandan': {'$exists': False}}, {'$set': {'is_komandan': False}})
     if await db.kas_tx.count_documents({}) == 0:
         # First-time seed only. NEVER wipe existing financial history.
         docs = []
@@ -1373,6 +1381,74 @@ async def generate_iuran(user=Depends(require_roles('super_admin'))):
     if to_insert:
         await db.iuran.insert_many(to_insert)
     return {'ok': True, 'inserted': len(to_insert), 'kept': len(existing), 'count': len(existing) + len(to_insert)}
+
+class KasbonSatpamIn(BaseModel):
+    bulan: str  # YYYY-MM
+    personel: str
+    jumlah: int
+    keterangan: str = ''
+
+@api.get('/jadwal-satpam/payroll')
+async def payroll_satpam(bulan: str, user=Depends(get_current_user)):
+    """Perhitungan upah satpam per bulan (YYYY-MM): shift pagi/malam x tarif + bonus komandan - kasbon."""
+    s = await db.settings.find_one({'id': 'app'}) or {}
+    upah_pagi = int(s.get('upahSatpamPagi') or 50000)
+    upah_malam = int(s.get('upahSatpamMalam') or 65000)
+    bonus_komandan = int(s.get('bonusKomandanSatpam') or 300000)
+    shifts = await db.jadwal_satpam.find({'tanggal': {'$regex': f'^{bulan}'}}).to_list(100)
+    personel_rows = await db.satpam_personel.find().to_list(100)
+    p_map = {p.get('nama'): p for p in personel_rows}
+    count = {}
+    for sh in shifts:
+        for nama in sh.get('personel', []):
+            c = count.setdefault(nama, {'pagi': 0, 'malam': 0})
+            c[sh.get('shift', 'pagi')] = c.get(sh.get('shift', 'pagi'), 0) + 1
+    kasbon_rows = await db.kasbon_satpam.find({'bulan': bulan}).to_list(500)
+    kasbon_by = {}
+    for k in kasbon_rows:
+        kasbon_by[k['personel']] = kasbon_by.get(k['personel'], 0) + int(k.get('jumlah') or 0)
+    names = sorted(set(list(count.keys()) + [p.get('nama') for p in personel_rows if p.get('nama')]))
+    items = []
+    for nama in names:
+        p = p_map.get(nama, {})
+        c = count.get(nama, {'pagi': 0, 'malam': 0})
+        is_kmd = bool(p.get('is_komandan'))
+        u_pagi = c.get('pagi', 0) * upah_pagi
+        u_malam = c.get('malam', 0) * upah_malam
+        bonus = bonus_komandan if is_kmd else 0
+        total = u_pagi + u_malam + bonus
+        kasbon = kasbon_by.get(nama, 0)
+        items.append({
+            'nama': nama, 'group_key': p.get('group_key', ''), 'is_komandan': is_kmd,
+            'shift_pagi': c.get('pagi', 0), 'shift_malam': c.get('malam', 0),
+            'upah_pagi': u_pagi, 'upah_malam': u_malam, 'bonus': bonus,
+            'total': total, 'kasbon': kasbon, 'sisa': total - kasbon,
+        })
+    return {
+        'bulan': bulan, 'upah_satpam_pagi': upah_pagi, 'upah_satpam_malam': upah_malam,
+        'bonus_komandan': bonus_komandan, 'items': items,
+        'grand_total': sum(i['total'] for i in items),
+        'grand_kasbon': sum(i['kasbon'] for i in items),
+        'grand_sisa': sum(i['sisa'] for i in items),
+    }
+
+@api.get('/kasbon-satpam')
+async def list_kasbon_satpam(bulan: str, user=Depends(get_current_user)):
+    rows = await db.kasbon_satpam.find({'bulan': bulan}).sort('created_at', -1).to_list(500)
+    return [_clean(dict(r)) for r in rows]
+
+@api.post('/kasbon-satpam')
+async def create_kasbon_satpam(data: KasbonSatpamIn, user=Depends(require_roles('admin', 'super_admin'))):
+    if data.jumlah <= 0:
+        raise HTTPException(400, 'Jumlah kasbon harus lebih dari 0')
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4()), 'created_by': user.get('name', ''), 'created_at': now_utc().isoformat()}
+    await db.kasbon_satpam.insert_one(doc)
+    return _clean(dict(doc))
+
+@api.delete('/kasbon-satpam/{kid}')
+async def delete_kasbon_satpam(kid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    await db.kasbon_satpam.delete_one({'id': kid})
+    return {'ok': True}
 
 @api.get('/blok')
 async def list_blok():

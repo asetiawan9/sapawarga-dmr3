@@ -345,7 +345,7 @@ SATPAM_GROUPS = {
 }
 
 SEED_SATPAM_PERSONEL = [
-    {'nama': 'Mang Iki', 'kontak': '0812-3456-1101', 'group_key': 'G1', 'foto': ''},
+    {'nama': 'Mang Iki', 'kontak': '0812-3456-1101', 'group_key': 'G1', 'foto': '', 'is_komandan': True},
     {'nama': 'Mang Roni', 'kontak': '0812-3456-1102', 'group_key': 'G1', 'foto': ''},
     {'nama': 'Mang Sandi', 'kontak': '0812-3456-1103', 'group_key': 'G2', 'foto': ''},
     {'nama': 'Mang Ende', 'kontak': '0812-3456-1104', 'group_key': 'G2', 'foto': ''},

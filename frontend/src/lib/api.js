@@ -84,6 +84,14 @@ export const laporanKegiatanAPI = {
   update: (id, data) => API.put(`/laporan-kegiatan/${id}`, data).then((r) => r.data),
   remove: (id) => API.delete(`/laporan-kegiatan/${id}`).then((r) => r.data),
 };
+export const satpamPayrollAPI = {
+  get: (bulan) => API.get("/jadwal-satpam/payroll", { params: { bulan } }).then((r) => r.data),
+};
+export const kasbonSatpamAPI = {
+  list: (bulan) => API.get("/kasbon-satpam", { params: { bulan } }).then((r) => r.data),
+  add: (data) => API.post("/kasbon-satpam", data).then((r) => r.data),
+  remove: (id) => API.delete(`/kasbon-satpam/${id}`).then((r) => r.data),
+};
 export const kasAPI = {
   get: (bulan) => API.get("/kas", { params: bulan ? { bulan } : {} }).then((r) => r.data),
   addTx: (data) => API.post("/kas/transaksi", data).then((r) => r.data),

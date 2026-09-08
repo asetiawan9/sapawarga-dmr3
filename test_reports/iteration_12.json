@@ -1,0 +1,24 @@
+{
+  "summary": "Iter12 'Perhitungan Upah Satpam' fully verified end-to-end (backend + frontend). Backend curl tests: GET /api/jadwal-satpam/payroll?bulan=2026-09 returns items dgn shift_pagi=shift_malam=10 utk 6 personel, Mang Iki (is_komandan=true) → bonus 300k total 1.450.000, lainnya total 1.150.000; Mang Roni kasbon 200k → sisa 950.000; grand_total 7.200.000, grand_kasbon 200k, grand_sisa 7.000.000. Kasbon guards: POST tanpa auth → 401, POST jumlah=0 → 400, POST valid + GET list + DELETE bekerja. PUT /api/satpam/personel/{id} dgn is_komandan=true pada Mang Roni memicu payroll: bonus 300k, total 1.450.000, sisa 1.250.000; setelah revert kembali 950.000. Frontend /jadwal-satpam sbg super_admin: satpam-payroll-card render tabel 6 baris + KOMANDAN REGU badge (1 hanya Mang Iki), kolom Pagi/Malam '10× Rp 500.000/Rp 650.000', Bonus 300k Mang Iki, TOTAL row menampilkan 60/60/300k/7.200.000/-200k/7.000.000. Tarif edit: 50000→55000 memunculkan payroll-rates-save, klik → toast 'Tarif upah disimpan' → tabel recompute (semua total naik ke 1.200.000, Mang Iki 1.500.000); direstore ke 50000 → Mang Iki 1.450.000 kembali. Kasbon Fadil: dialog membuka, tambah 100k 'test-e2e' → daftar 1 baris + kolom Kasbon di tabel Fadil menampilkan -100k, sisa 1.050.000; hapus via kasbon-delete → 0 rows, Fadil sisa 1.150.000 kembali. Slip Mang Iki: dialog preview memuat logo (img in dialog), baris Shift Pagi/Shift Malam/Tunjangan Komandan Regu/TOTAL UPAH 1.450.000/Potongan Kasbon -/GAJI BERSIH (SISA) 1.450.000; download PDF/Word/Excel semua trigger download tanpa error. Rincian export bar (payroll-export-pdf/docx/xlsx) juga mengunduh 3 format tanpa error console. /identitas-satpam: klik Edit Mang Roni → checkbox personel-komandan-check → set true → Simpan → di /jadwal-satpam KOMANDAN REGU badges=2 & Mang Roni sisa 1.250.000; uncheck & Simpan → badges=1, sisa=950.000 (state dikembalikan). Mobile 390px: tabel payroll bisa di-scroll horizontal (scrollWidth=751 > clientWidth=314) tanpa body overflow (bodyW=viewW=390); kasbon & slip dialog usable, tombol PDF/Word/Excel di slip terlihat. Regression: tombol export PDF/Word/Excel di jadwal Satpam header masih ada, /jadwal-satpam masih render 30 baris hari + Perhitungan Upah card di bawah.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "JadwalSatpam.jsx SatpamPayroll component (~300 lines within a single file that now exceeds ~640 total lines) — consider extracting SatpamPayroll into its own file (e.g. components/SatpamPayroll.jsx) to keep JadwalSatpam.jsx focused; not blocking.",
+    "Kasbon delete uses window.confirm — inconsistent with app-wide shadcn dialog UX; low-priority polish.",
+    "Payroll table wrapper on desktop has overflow-x scroll but no visible scrollbar cue; consider min-width to hint scrollability on smaller desktops (>=1024px works fine, mobile scrolls smoothly)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (spot-checked via curl per instructions — full pytest skipped as directed)", "frontend": "100% (10/10 scenarios pass)"},
+  "test_credentials": "Super Admin dm.residence24@gmail.com / #Admin@2026#",
+  "seed_data_creation": "Selama test: tarif 50000 sempat diubah ke 55000 lalu direstore 50000; kasbon test-e2e 100k utk Fadil dibuat lalu dihapus; Mang Roni is_komandan sempat di-set true lalu direvert false. Final state: tarif 50000/65000/300000, kasbon hanya demo Mang Roni 200k, hanya Mang Iki komandan — SESUAI instruksi restore.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter12 Payroll feature fully functional. Key testids on JadwalSatpam.jsx: satpam-payroll-card, payroll-table, payroll-rate-pagi/malam/bonus, payroll-rates-save, payroll-export-pdf/docx/xlsx, payroll-kasbon-{Nama-dash}, payroll-slip-{Nama-dash}, kasbon-jumlah-input, kasbon-keterangan-input, kasbon-add-btn, kasbon-list, kasbon-delete-{id}, slip-preview, slip-download-pdf/docx/xlsx. On IdentitasSatpam.jsx: personel-komandan-check + badge-komandan-{Nama-dash}. Backend endpoints verified: GET /api/jadwal-satpam/payroll?bulan=YYYY-MM, POST/GET/DELETE /api/kasbon-satpam, PUT /api/satpam/personel/{id} with is_komandan. All previous features (laporan kegiatan iter11, tukang taman iter9/10) still intact.",
+  "rca of the issue": "n/a — no functional bugs found"
+}
