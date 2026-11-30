@@ -90,6 +90,7 @@ export const satpamPayrollAPI = {
 export const kasbonSatpamAPI = {
   list: (bulan) => API.get("/kasbon-satpam", { params: { bulan } }).then((r) => r.data),
   add: (data) => API.post("/kasbon-satpam", data).then((r) => r.data),
+  update: (id, data) => API.put(`/kasbon-satpam/${id}`, data).then((r) => r.data),
   remove: (id) => API.delete(`/kasbon-satpam/${id}`).then((r) => r.data),
 };
 export const kasKategoriAPI = {

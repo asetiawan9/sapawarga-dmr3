@@ -326,22 +326,28 @@ const SatpamPayroll = ({ bulan, bulanLabel, canEdit, theme, updateTheme }) => {
   };
 
   const refreshKasbonList = (nama) => kasbonSatpamAPI.list(bulan).then((l) => setKasbonList(l.filter((k) => k.personel === nama))).catch(() => {});
-  const openKasbon = (nama) => { setKasbonFor(nama); setKasbonForm({ jumlah: "", keterangan: "" }); refreshKasbonList(nama); };
-  const addKasbon = async () => {
+  const openKasbon = (nama) => { setKasbonFor(nama); setKasbonForm({ jumlah: "", keterangan: "", editId: null }); refreshKasbonList(nama); };
+  const startEditKasbon = (k) => setKasbonForm({ jumlah: String(k.jumlah), keterangan: k.keterangan || "", editId: k.id });
+  const saveKasbon = async () => {
     const jml = parseInt(kasbonForm.jumlah) || 0;
     if (jml <= 0) { toast.error("Jumlah kasbon harus lebih dari 0"); return; }
     setSavingKasbon(true);
     try {
-      await kasbonSatpamAPI.add({ bulan, personel: kasbonFor, jumlah: jml, keterangan: kasbonForm.keterangan });
-      toast.success("Kasbon dicatat — otomatis memotong gaji");
-      setKasbonForm({ jumlah: "", keterangan: "" });
+      if (kasbonForm.editId) {
+        await kasbonSatpamAPI.update(kasbonForm.editId, { jumlah: jml, keterangan: kasbonForm.keterangan });
+        toast.success("Kasbon diperbarui — catatan di Kas RT ikut ter-update");
+      } else {
+        await kasbonSatpamAPI.add({ bulan, personel: kasbonFor, jumlah: jml, keterangan: kasbonForm.keterangan });
+        toast.success("Kasbon dicatat — otomatis jadi pengeluaran 'Kasbon' di Kas RT");
+      }
+      setKasbonForm({ jumlah: "", keterangan: "", editId: null });
       refreshKasbonList(kasbonFor); load();
     } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
     finally { setSavingKasbon(false); }
   };
   const delKasbon = async (id) => {
-    if (!window.confirm("Hapus kasbon ini?")) return;
-    try { await kasbonSatpamAPI.remove(id); toast.success("Dihapus"); refreshKasbonList(kasbonFor); load(); }
+    if (!window.confirm("Hapus kasbon ini? Catatan pengeluarannya di Kas RT juga ikut dihapus.")) return;
+    try { await kasbonSatpamAPI.remove(id); toast.success("Kasbon + catatan di Kas RT dihapus"); refreshKasbonList(kasbonFor); load(); }
     catch { toast.error("Gagal"); }
   };
 
@@ -496,16 +502,20 @@ const SatpamPayroll = ({ bulan, bulanLabel, canEdit, theme, updateTheme }) => {
           <DialogContent>
             <DialogHeader><DialogTitle className="flex items-center gap-2"><Wallet className="h-5 w-5 text-rose-600" />Kasbon — {kasbonFor} ({bulanLabel})</DialogTitle></DialogHeader>
             <div className="space-y-3">
+              <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-[11px] text-rose-900">
+                Setiap kasbon otomatis tercatat sebagai pengeluaran kategori <b>Kasbon</b> di <b>Kas RT</b>. Edit/kurang/hapus di sini akan menyesuaikan catatan di Kas RT secara otomatis.
+              </div>
               {kasbonList.length > 0 && (
                 <div className="space-y-1.5" data-testid="kasbon-list">
                   {kasbonList.map((k) => (
-                    <div key={k.id} className="flex items-center gap-2 rounded-lg border bg-white p-2 text-sm">
+                    <div key={k.id} className={`flex items-center gap-2 rounded-lg border bg-white p-2 text-sm ${kasbonForm.editId === k.id ? "border-emerald-400 ring-1 ring-emerald-300" : ""}`}>
                       <div className="flex-1 min-w-0">
                         <span className="font-bold text-rose-700 tabular-nums">{formatIDRp(k.jumlah)}</span>
                         {k.keterangan && <span className="text-slate-600"> — {k.keterangan}</span>}
-                        <div className="text-[10px] text-slate-400">oleh {k.created_by || "admin"}</div>
+                        <div className="text-[10px] text-slate-400">oleh {k.created_by || "admin"}{k.kas_tx_id ? " • tercatat di Kas RT" : ""}</div>
                       </div>
-                      <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-600" onClick={() => delKasbon(k.id)} data-testid={`kasbon-delete-${k.id}`}><X className="h-3.5 w-3.5" /></Button>
+                      <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-emerald-700" title="Edit / kurangi nominal" onClick={() => startEditKasbon(k)} data-testid={`kasbon-edit-${k.id}`}><Edit3 className="h-3.5 w-3.5" /></Button>
+                      <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-600" title="Hapus kasbon" onClick={() => delKasbon(k.id)} data-testid={`kasbon-delete-${k.id}`}><X className="h-3.5 w-3.5" /></Button>
                     </div>
                   ))}
                 </div>
@@ -516,9 +526,10 @@ const SatpamPayroll = ({ bulan, bulanLabel, canEdit, theme, updateTheme }) => {
               </div>
             </div>
             <DialogFooter>
+              {kasbonForm.editId && <Button variant="outline" onClick={() => setKasbonForm({ jumlah: "", keterangan: "", editId: null })}>Batal Edit</Button>}
               <Button variant="outline" onClick={() => setKasbonFor(null)}>Tutup</Button>
-              <Button className="brand-btn" onClick={addKasbon} disabled={savingKasbon} data-testid="kasbon-add-btn">
-                {savingKasbon ? <><Loader2 className="h-4 w-4 mr-1 animate-spin" />Menyimpan...</> : "Tambah Kasbon"}
+              <Button className="brand-btn" onClick={saveKasbon} disabled={savingKasbon} data-testid="kasbon-add-btn">
+                {savingKasbon ? <><Loader2 className="h-4 w-4 mr-1 animate-spin" />Menyimpan...</> : kasbonForm.editId ? "Simpan Perubahan" : "Tambah Kasbon"}
               </Button>
             </DialogFooter>
           </DialogContent>

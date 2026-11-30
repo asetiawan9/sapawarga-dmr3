@@ -1439,16 +1439,72 @@ async def list_kasbon_satpam(bulan: str, user=Depends(get_current_user)):
     rows = await db.kasbon_satpam.find({'bulan': bulan}).sort('created_at', -1).to_list(500)
     return [_clean(dict(r)) for r in rows]
 
+def _kasbon_tx_keterangan(personel: str, keterangan: str) -> str:
+    base = f'Kasbon {personel}'
+    return f'{base} — {keterangan}' if keterangan else base
+
+
+def _kasbon_tx_tanggal(bulan: str) -> str:
+    """Tanggal transaksi kas: hari ini (WIB) bila masih di bulan yang sama, else tanggal 1 bulan tsb."""
+    today = (now_utc() + timedelta(hours=7)).strftime('%Y-%m-%d')
+    return today if today.startswith(bulan) else f'{bulan}-01'
+
+
 @api.post('/kasbon-satpam')
 async def create_kasbon_satpam(data: KasbonSatpamIn, user=Depends(require_roles('admin', 'super_admin'))):
     if data.jumlah <= 0:
         raise HTTPException(400, 'Jumlah kasbon harus lebih dari 0')
-    doc = {**data.model_dump(), 'id': str(uuid.uuid4()), 'created_by': user.get('name', ''), 'created_at': now_utc().isoformat()}
+    # Catat juga sebagai pengeluaran di Kas RT (kategori 'Kasbon') agar pembukuan sinkron
+    tx_doc = {
+        'id': str(uuid.uuid4()),
+        'tanggal': _kasbon_tx_tanggal(data.bulan),
+        'keterangan': _kasbon_tx_keterangan(data.personel, data.keterangan),
+        'jenis': 'keluar',
+        'jumlah': data.jumlah,
+        'kategori': 'Kasbon',
+    }
+    await db.kas_tx.insert_one(tx_doc)
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4()), 'kas_tx_id': tx_doc['id'], 'created_by': user.get('name', ''), 'created_at': now_utc().isoformat()}
     await db.kasbon_satpam.insert_one(doc)
     return _clean(dict(doc))
 
+
+class KasbonSatpamPatch(BaseModel):
+    jumlah: Optional[int] = None
+    keterangan: Optional[str] = None
+
+
+@api.put('/kasbon-satpam/{kid}')
+async def update_kasbon_satpam(kid: str, data: KasbonSatpamPatch, user=Depends(require_roles('admin', 'super_admin'))):
+    row = await db.kasbon_satpam.find_one({'id': kid})
+    if not row:
+        raise HTTPException(404, 'Not found')
+    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    if not patch:
+        raise HTTPException(400, 'No changes')
+    if patch.get('jumlah') is not None and patch['jumlah'] <= 0:
+        raise HTTPException(400, 'Jumlah kasbon harus lebih dari 0')
+    await db.kasbon_satpam.update_one({'id': kid}, {'$set': patch})
+    # Sinkronkan transaksi kas terkait (buat bila kasbon lama belum tertaut)
+    jumlah = patch.get('jumlah', row['jumlah'])
+    keterangan = patch.get('keterangan', row.get('keterangan', ''))
+    tx_ket = _kasbon_tx_keterangan(row['personel'], keterangan)
+    if row.get('kas_tx_id'):
+        await db.kas_tx.update_one({'id': row['kas_tx_id']}, {'$set': {'jumlah': jumlah, 'keterangan': tx_ket}})
+    else:
+        tx_doc = {'id': str(uuid.uuid4()), 'tanggal': _kasbon_tx_tanggal(row['bulan']), 'keterangan': tx_ket,
+                  'jenis': 'keluar', 'jumlah': jumlah, 'kategori': 'Kasbon'}
+        await db.kas_tx.insert_one(tx_doc)
+        await db.kasbon_satpam.update_one({'id': kid}, {'$set': {'kas_tx_id': tx_doc['id']}})
+    return _clean(dict(await db.kasbon_satpam.find_one({'id': kid})))
+
+
 @api.delete('/kasbon-satpam/{kid}')
 async def delete_kasbon_satpam(kid: str, user=Depends(require_roles('admin', 'super_admin'))):
+    row = await db.kasbon_satpam.find_one({'id': kid})
+    if row and row.get('kas_tx_id'):
+        # Hapus juga catatan pengeluaran di Kas RT agar saldo kembali benar
+        await db.kas_tx.delete_one({'id': row['kas_tx_id']})
     await db.kasbon_satpam.delete_one({'id': kid})
     return {'ok': True}
 
