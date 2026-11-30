@@ -92,6 +92,12 @@ export const kasbonSatpamAPI = {
   add: (data) => API.post("/kasbon-satpam", data).then((r) => r.data),
   remove: (id) => API.delete(`/kasbon-satpam/${id}`).then((r) => r.data),
 };
+export const kasKategoriAPI = {
+  list: () => API.get("/kas-kategori").then((r) => r.data),
+  add: (nama) => API.post("/kas-kategori", { nama }).then((r) => r.data),
+  rename: (lama, baru) => API.put("/kas-kategori/rename", { lama, baru }).then((r) => r.data),
+  remove: (nama) => API.delete(`/kas-kategori/${encodeURIComponent(nama)}`).then((r) => r.data),
+};
 export const kasAPI = {
   get: (bulan) => API.get("/kas", { params: bulan ? { bulan } : {} }).then((r) => r.data),
   addTx: (data) => API.post("/kas/transaksi", data).then((r) => r.data),

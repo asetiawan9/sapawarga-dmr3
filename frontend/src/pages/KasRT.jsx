@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { PageHeader } from "./Pengumuman";
-import { PiggyBank, ArrowUpRight, ArrowDownRight, Plus, Edit3, Trash2, Search, FileDown, FileSpreadsheet, FileText, Settings2, FileType, Upload } from "lucide-react";
+import { PiggyBank, ArrowUpRight, ArrowDownRight, Plus, Edit3, Trash2, Search, FileDown, FileSpreadsheet, FileText, Settings2, FileType, Upload, Tags, Loader2, Check, X, ShieldAlert } from "lucide-react";
 import { Card, CardContent } from "../components/ui/card";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -9,7 +9,7 @@ import { Badge } from "../components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "../components/ui/dialog";
 import { toast } from "sonner";
-import { kasAPI, kasChartAPI } from "../lib/api";
+import { kasAPI, kasChartAPI, kasKategoriAPI } from "../lib/api";
 import { useApp } from "../context/AppContext";
 import { getWIBParts } from "../components/WIBClock";
 import { exportToExcel, exportToPDF, exportToWord, importFromExcel } from "../lib/exportUtils";
@@ -66,6 +66,54 @@ const KasRT = () => {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(emptyForm);
+  const [katOpen, setKatOpen] = useState(false);
+  const [katList, setKatList] = useState([]);
+  const [katNew, setKatNew] = useState("");
+  const [katEdit, setKatEdit] = useState(null);
+  const [katEditVal, setKatEditVal] = useState("");
+  const [katBusy, setKatBusy] = useState(false);
+
+  const kategoriOptions = useMemo(() => (theme?.kasKategoriList?.length ? theme.kasKategoriList : KATEGORI_OPTIONS), [theme?.kasKategoriList]);
+
+  const loadKategori = () => {
+    kasKategoriAPI.list().then((lst) => { setKatList(lst); updateTheme({ kasKategoriList: lst }); }).catch(() => setKatList(kategoriOptions));
+  };
+  const openKatManager = () => { setKatOpen(true); loadKategori(); };
+  const addKategori = async () => {
+    const nama = katNew.trim();
+    if (!nama) { toast.error("Nama kategori wajib diisi"); return; }
+    setKatBusy(true);
+    try {
+      const r = await kasKategoriAPI.add(nama);
+      setKatList(r.list); updateTheme({ kasKategoriList: r.list });
+      setKatNew(""); toast.success(`Kategori "${nama}" ditambahkan`);
+    } catch (e) { toast.error(e.response?.data?.detail || "Gagal menambah"); }
+    finally { setKatBusy(false); }
+  };
+  const saveRename = async (lama) => {
+    const baru = katEditVal.trim();
+    if (!baru || baru === lama) { setKatEdit(null); return; }
+    setKatBusy(true);
+    try {
+      const r = await kasKategoriAPI.rename(lama, baru);
+      setKatList(r.list); updateTheme({ kasKategoriList: r.list });
+      setKatEdit(null);
+      toast.success(`"${lama}" → "${baru}" — ${r.transaksi_terupdate} transaksi ikut diperbarui`);
+      load();
+    } catch (e) { toast.error(e.response?.data?.detail || "Gagal mengubah nama"); }
+    finally { setKatBusy(false); }
+  };
+  const deleteKategori = async (nama) => {
+    if (!window.confirm(`Hapus kategori "${nama}"?\nTransaksi lama tetap tersimpan dengan nama kategori ini.`)) return;
+    setKatBusy(true);
+    try {
+      const r = await kasKategoriAPI.remove(nama);
+      setKatList(r.list); updateTheme({ kasKategoriList: r.list });
+      if (kategoriFilter === nama) setKategoriFilter("all");
+      toast.success(`Kategori dihapus (${r.transaksi_terpengaruh} transaksi lama tetap memakai nama ini)`);
+    } catch (e) { toast.error(e.response?.data?.detail || "Gagal menghapus"); }
+    finally { setKatBusy(false); }
+  };
 
   const load = useCallback(() => {
     const b = bulan === "all" ? undefined : bulan;
@@ -320,9 +368,10 @@ const KasRT = () => {
           <SelectContent><SelectItem value="all">Semua</SelectItem><SelectItem value="masuk">Pemasukan</SelectItem><SelectItem value="keluar">Pengeluaran</SelectItem></SelectContent>
         </Select>
         <Select value={kategoriFilter} onValueChange={setKategoriFilter}>
-          <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Semua Kategori</SelectItem>{KATEGORI_OPTIONS.map((k) => <SelectItem key={k} value={k}>{k}</SelectItem>)}</SelectContent>
+          <SelectTrigger className="w-[180px]" data-testid="kas-filter-kategori"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="all">Semua Kategori</SelectItem>{kategoriOptions.map((k) => <SelectItem key={k} value={k}>{k}</SelectItem>)}</SelectContent>
         </Select>
+        {canEdit && <Button variant="outline" size="sm" onClick={openKatManager} data-testid="kas-kelola-kategori-btn"><Tags className="h-4 w-4 mr-1" />Kelola Kategori</Button>}
       </div>
       <div className="text-xs text-slate-500 mb-2">Menampilkan <b className="text-slate-700">{withRunning.length}</b> transaksi</div>
 
@@ -390,13 +439,55 @@ const KasRT = () => {
               <div><Label>Jumlah (Rp)</Label><Input type="number" value={form.jumlah} onChange={(e) => setForm({ ...form, jumlah: e.target.value })} /></div>
               <div><Label>Kategori</Label>
                 <Select value={form.kategori} onValueChange={(v) => setForm({ ...form, kategori: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent className="max-h-[300px]">{KATEGORI_OPTIONS.map((k) => <SelectItem key={k} value={k}>{k}</SelectItem>)}</SelectContent>
+                  <SelectTrigger data-testid="kas-form-kategori"><SelectValue /></SelectTrigger>
+                  <SelectContent className="max-h-[300px]">{kategoriOptions.map((k) => <SelectItem key={k} value={k}>{k}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
             </div>
           </div>
           <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Batal</Button><Button onClick={submit} className="brand-btn">{editing ? "Simpan" : "Tambah"}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* DIALOG KELOLA KATEGORI */}
+      <Dialog open={katOpen} onOpenChange={setKatOpen}>
+        <DialogContent className="max-w-md" data-testid="kategori-dialog">
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><Tags className="h-5 w-5 text-emerald-700" />Kelola Kategori Kas</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <div className="flex gap-2">
+              <Input value={katNew} onChange={(e) => setKatNew(e.target.value)} placeholder="Nama kategori baru..." onKeyDown={(e) => e.key === "Enter" && addKategori()} data-testid="kategori-new-input" />
+              <Button className="brand-btn shrink-0" onClick={addKategori} disabled={katBusy} data-testid="kategori-add-btn">{katBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4 mr-1" />}Tambah</Button>
+            </div>
+            <div className="max-h-[45vh] overflow-y-auto space-y-1.5" data-testid="kategori-list">
+              {katList.map((k) => {
+                const isProtected = k === "Iuran K3";
+                return (
+                  <div key={k} className="flex items-center gap-2 rounded-lg border bg-white p-2" data-testid={`kategori-item-${k.replace(/\s+/g, "-")}`}>
+                    {katEdit === k ? (
+                      <>
+                        <Input value={katEditVal} onChange={(e) => setKatEditVal(e.target.value)} className="h-8" autoFocus onKeyDown={(e) => e.key === "Enter" && saveRename(k)} data-testid={`kategori-rename-input-${k.replace(/\s+/g, "-")}`} />
+                        <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-emerald-700" onClick={() => saveRename(k)} disabled={katBusy} data-testid={`kategori-rename-save-${k.replace(/\s+/g, "-")}`}><Check className="h-4 w-4" /></Button>
+                        <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => setKatEdit(null)}><X className="h-4 w-4" /></Button>
+                      </>
+                    ) : (
+                      <>
+                        <Badge variant="secondary" className={`${kategoriColor(k)} hover:${kategoriColor(k)} text-xs`}>{k}</Badge>
+                        {isProtected && <span className="text-[10px] text-slate-400 flex items-center gap-1"><ShieldAlert className="h-3 w-3" />sistem</span>}
+                        <div className="ml-auto flex">
+                          <Button size="sm" variant="ghost" className="h-7 w-7 p-0" disabled={isProtected || katBusy} title={isProtected ? "Kategori sistem — dipakai sync iuran" : "Ganti nama (transaksi ikut diperbarui)"} onClick={() => { setKatEdit(k); setKatEditVal(k); }} data-testid={`kategori-rename-${k.replace(/\s+/g, "-")}`}><Edit3 className="h-3.5 w-3.5" /></Button>
+                          <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-600" disabled={isProtected || katBusy} title={isProtected ? "Kategori sistem — dipakai sync iuran" : "Hapus kategori"} onClick={() => deleteKategori(k)} data-testid={`kategori-delete-${k.replace(/\s+/g, "-")}`}><Trash2 className="h-3.5 w-3.5" /></Button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5 text-[11px] text-emerald-900">
+              Ganti nama kategori akan otomatis <b>memperbarui semua transaksi lama</b> agar laporan tetap akurat. Kategori <b>Iuran K3</b> dilindungi karena dipakai sinkronisasi lunas iuran warga.
+            </div>
+          </div>
+          <DialogFooter><Button variant="outline" onClick={() => setKatOpen(false)}>Tutup</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

@@ -915,8 +915,10 @@ async def public_summary():
     pos_satpam_live = (kontak_satpam or {}).get('nomor')
     # Settings
     s = await db.settings.find_one({'id': 'app'}) or {}
+    ledger_opening = int(s.get('saldoAwalKas', 0) or 0)
     return {
-        'kas': {'pemasukan': masuk, 'pengeluaran': keluar, 'saldoAkhir': masuk - keluar},
+        # KONSISTEN dengan /api/kas: saldoAkhir = opening ledger + semua transaksi
+        'kas': {'pemasukan': masuk, 'pengeluaran': keluar, 'saldoAkhir': ledger_opening + masuk - keluar, 'ledgerOpening': ledger_opening},
         'kas_bulan_ini': {'pemasukan': masuk_bulan, 'pengeluaran': keluar_bulan, 'bulan': bulan_now},
         'kas_recent': recent_tx,
         'bulan_now': bulan_now,
@@ -1454,6 +1456,80 @@ async def delete_kasbon_satpam(kid: str, user=Depends(require_roles('admin', 'su
 async def list_blok():
     rows = await db.blok.find().to_list(500)
     return [_clean(dict(r)) for r in rows]
+
+DEFAULT_KAS_KATEGORI = ['Iuran K3', 'Sumbangan 17an', 'Gaji Satpam', 'Kasbon', 'Operasional', 'Perbaikan', 'HUT RI', 'Konsumsi', 'Utilitas', 'Retribusi', 'Admin Bank', 'Sosial', 'Transfer Awal', 'Catatan', 'Lainnya']
+PROTECTED_KAS_KATEGORI = {'Iuran K3'}  # dipakai logika sync iuran — jangan dihapus/diubah namanya
+
+
+async def _get_kas_kategori():
+    s = await db.settings.find_one({'id': 'app'}) or {}
+    lst = s.get('kasKategoriList')
+    if not lst:
+        lst = list(DEFAULT_KAS_KATEGORI)
+        await db.settings.update_one({'id': 'app'}, {'$set': {'kasKategoriList': lst}}, upsert=True)
+    return lst
+
+
+class KasKategoriIn(BaseModel):
+    nama: str
+
+class KasKategoriRenameIn(BaseModel):
+    lama: str
+    baru: str
+
+
+@api.get('/kas-kategori')
+async def list_kas_kategori(user=Depends(get_current_user)):
+    return await _get_kas_kategori()
+
+
+@api.post('/kas-kategori')
+async def add_kas_kategori(data: KasKategoriIn, user=Depends(require_roles('admin', 'super_admin'))):
+    nama = data.nama.strip()
+    if not nama:
+        raise HTTPException(400, 'Nama kategori wajib diisi')
+    lst = await _get_kas_kategori()
+    if nama.lower() in [k.lower() for k in lst]:
+        raise HTTPException(400, 'Kategori sudah ada')
+    lst.append(nama)
+    await db.settings.update_one({'id': 'app'}, {'$set': {'kasKategoriList': lst}}, upsert=True)
+    return {'ok': True, 'list': lst}
+
+
+@api.put('/kas-kategori/rename')
+async def rename_kas_kategori(data: KasKategoriRenameIn, user=Depends(require_roles('admin', 'super_admin'))):
+    lama = data.lama.strip()
+    baru = data.baru.strip()
+    if not baru:
+        raise HTTPException(400, 'Nama baru wajib diisi')
+    if lama in PROTECTED_KAS_KATEGORI:
+        raise HTTPException(400, f'Kategori "{lama}" dipakai sistem (sync iuran) dan tidak bisa diubah namanya')
+    lst = await _get_kas_kategori()
+    if lama not in lst:
+        raise HTTPException(404, 'Kategori tidak ditemukan')
+    if baru.lower() in [k.lower() for k in lst if k != lama]:
+        raise HTTPException(400, 'Nama baru sudah dipakai kategori lain')
+    lst = [baru if k == lama else k for k in lst]
+    await db.settings.update_one({'id': 'app'}, {'$set': {'kasKategoriList': lst}}, upsert=True)
+    # Cascade: semua transaksi lama ikut berganti kategori agar laporan tetap akurat
+    r = await db.kas_tx.update_many({'kategori': lama}, {'$set': {'kategori': baru}})
+    return {'ok': True, 'list': lst, 'transaksi_terupdate': r.modified_count}
+
+
+@api.delete('/kas-kategori/{nama}')
+async def delete_kas_kategori(nama: str, user=Depends(require_roles('admin', 'super_admin'))):
+    from urllib.parse import unquote
+    nama = unquote(nama).strip()
+    if nama in PROTECTED_KAS_KATEGORI:
+        raise HTTPException(400, f'Kategori "{nama}" dipakai sistem (sync iuran) dan tidak bisa dihapus')
+    lst = await _get_kas_kategori()
+    if nama not in lst:
+        raise HTTPException(404, 'Kategori tidak ditemukan')
+    dipakai = await db.kas_tx.count_documents({'kategori': nama})
+    lst = [k for k in lst if k != nama]
+    await db.settings.update_one({'id': 'app'}, {'$set': {'kasKategoriList': lst}}, upsert=True)
+    return {'ok': True, 'list': lst, 'transaksi_terpengaruh': dipakai}
+
 
 # ---------- KAS ----------
 @api.get('/kas')
