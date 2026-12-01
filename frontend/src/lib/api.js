@@ -88,10 +88,12 @@ export const satpamPayrollAPI = {
   get: (bulan) => API.get("/jadwal-satpam/payroll", { params: { bulan } }).then((r) => r.data),
 };
 export const kasbonSatpamAPI = {
-  list: (bulan) => API.get("/kasbon-satpam", { params: { bulan } }).then((r) => r.data),
+  list: (params) => API.get("/kasbon-satpam", { params }).then((r) => r.data),
   add: (data) => API.post("/kasbon-satpam", data).then((r) => r.data),
   update: (id, data) => API.put(`/kasbon-satpam/${id}`, data).then((r) => r.data),
   remove: (id) => API.delete(`/kasbon-satpam/${id}`).then((r) => r.data),
+  cicil: (id, data) => API.post(`/kasbon-satpam/${id}/cicilan`, data).then((r) => r.data),
+  hapusCicilan: (id, ke) => API.delete(`/kasbon-satpam/${id}/cicilan/${ke}`).then((r) => r.data),
 };
 export const kasKategoriAPI = {
   list: () => API.get("/kas-kategori").then((r) => r.data),

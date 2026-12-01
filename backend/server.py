@@ -1405,10 +1405,16 @@ async def payroll_satpam(bulan: str, user=Depends(get_current_user)):
         for nama in sh.get('personel', []):
             c = count.setdefault(nama, {'pagi': 0, 'malam': 0})
             c[sh.get('shift', 'pagi')] = c.get(sh.get('shift', 'pagi'), 0) + 1
-    kasbon_rows = await db.kasbon_satpam.find({'bulan': bulan}).to_list(500)
-    kasbon_by = {}
-    for k in kasbon_rows:
-        kasbon_by[k['personel']] = kasbon_by.get(k['personel'], 0) + int(k.get('jumlah') or 0)
+    await _auto_import_kasbon()
+    kasbon_docs = await db.kasbon_satpam.find({}).to_list(2000)
+    potongan_by = {}      # potongan gaji (cicilan) pada bulan ini per personel
+    outstanding_by = {}   # sisa kasbon belum lunas (semua bulan) per personel
+    for kb in kasbon_docs:
+        cic = kb.get('cicilan', [])
+        terbayar = sum(int(c.get('jumlah') or 0) for c in cic)
+        outstanding_by[kb['personel']] = outstanding_by.get(kb['personel'], 0) + max(int(kb.get('jumlah') or 0) - terbayar, 0)
+        pot_bulan = sum(int(c.get('jumlah') or 0) for c in cic if c.get('bulan') == bulan)
+        potongan_by[kb['personel']] = potongan_by.get(kb['personel'], 0) + pot_bulan
     names = sorted(set(list(count.keys()) + [p.get('nama') for p in personel_rows if p.get('nama')]))
     items = []
     for nama in names:
@@ -1419,12 +1425,12 @@ async def payroll_satpam(bulan: str, user=Depends(get_current_user)):
         u_malam = c.get('malam', 0) * upah_malam
         bonus = bonus_komandan if is_kmd else 0
         total = u_pagi + u_malam + bonus
-        kasbon = kasbon_by.get(nama, 0)
+        kasbon = potongan_by.get(nama, 0)
         items.append({
             'nama': nama, 'group_key': p.get('group_key', ''), 'is_komandan': is_kmd,
             'shift_pagi': c.get('pagi', 0), 'shift_malam': c.get('malam', 0),
             'upah_pagi': u_pagi, 'upah_malam': u_malam, 'bonus': bonus,
-            'total': total, 'kasbon': kasbon, 'sisa': total - kasbon,
+            'total': total, 'kasbon': kasbon, 'sisa_kasbon': outstanding_by.get(nama, 0), 'sisa': total - kasbon,
         })
     return {
         'bulan': bulan, 'upah_satpam_pagi': upah_pagi, 'upah_satpam_malam': upah_malam,
@@ -1433,11 +1439,6 @@ async def payroll_satpam(bulan: str, user=Depends(get_current_user)):
         'grand_kasbon': sum(i['kasbon'] for i in items),
         'grand_sisa': sum(i['sisa'] for i in items),
     }
-
-@api.get('/kasbon-satpam')
-async def list_kasbon_satpam(bulan: str, user=Depends(get_current_user)):
-    rows = await db.kasbon_satpam.find({'bulan': bulan}).sort('created_at', -1).to_list(500)
-    return [_clean(dict(r)) for r in rows]
 
 def _kasbon_tx_keterangan(personel: str, keterangan: str) -> str:
     base = f'Kasbon {personel}'
@@ -1448,6 +1449,80 @@ def _kasbon_tx_tanggal(bulan: str) -> str:
     """Tanggal transaksi kas: hari ini (WIB) bila masih di bulan yang sama, else tanggal 1 bulan tsb."""
     today = (now_utc() + timedelta(hours=7)).strftime('%Y-%m-%d')
     return today if today.startswith(bulan) else f'{bulan}-01'
+
+
+async def _auto_import_kasbon():
+    """Tarik transaksi kategori 'Kasbon' jenis keluar di Kas RT yang belum tertaut ke kasbon_satpam.
+    Personel dicocokkan dari nama pada keterangan — menjadikan Kas RT sumber kebenaran."""
+    import re as _re
+    txs = await db.kas_tx.find({'kategori': 'Kasbon', 'jenis': 'keluar'}).to_list(2000)
+    if not txs:
+        return
+    personel_rows = await db.satpam_personel.find().to_list(100)
+    names = [p.get('nama') for p in personel_rows if p.get('nama')]
+    for tx in txs:
+        linked = await db.kasbon_satpam.find_one({'kas_tx_id': tx['id']})
+        if linked:
+            continue
+        ket = (tx.get('keterangan') or '').lower()
+        match = next((n for n in names if n.lower() in ket), None)
+        if not match:
+            continue
+        ket_clean = _re.sub(r'^kasbon\s+' + _re.escape(match) + r'\s*[—\-]?\s*', '', tx.get('keterangan') or '', flags=_re.IGNORECASE).strip()
+        doc = {
+            'id': str(uuid.uuid4()),
+            'bulan': (tx.get('tanggal') or '')[:7],
+            'personel': match,
+            'jumlah': int(tx.get('jumlah') or 0),
+            'keterangan': ket_clean,
+            'cicilan': [],
+            'kas_tx_id': tx['id'],
+            'created_by': 'Kas RT (otomatis)',
+            'created_at': now_utc().isoformat(),
+        }
+        await db.kasbon_satpam.insert_one(doc)
+    # 2) Transaksi MASUK kategori Kasbon (pelunasan/potongan) -> alokasikan sebagai cicilan
+    #    ke kasbon outstanding terlama milik personel yang cocok.
+    txs_in = await db.kas_tx.find({'kategori': 'Kasbon', 'jenis': 'masuk'}).sort('tanggal', 1).to_list(2000)
+    for tx in txs_in:
+        used = await db.kasbon_satpam.find_one({'cicilan.kas_tx_id': tx['id']})
+        if used:
+            continue
+        ket = (tx.get('keterangan') or '').lower()
+        match = next((n for n in names if n.lower() in ket), None)
+        if not match:
+            continue
+        remaining = int(tx.get('jumlah') or 0)
+        kbs = await db.kasbon_satpam.find({'personel': match}).sort('created_at', 1).to_list(50)
+        first_alloc = True
+        for kb in kbs:
+            if remaining <= 0:
+                break
+            cic = kb.get('cicilan', [])
+            terbayar = sum(int(c.get('jumlah') or 0) for c in cic)
+            sisa = int(kb.get('jumlah') or 0) - terbayar
+            if sisa <= 0:
+                continue
+            alokasi = min(sisa, remaining)
+            cic.append({'ke': len(cic) + 1, 'jumlah': alokasi, 'bulan': (tx.get('tanggal') or '')[:7],
+                        'tanggal': tx.get('tanggal'),
+                        'kas_tx_id': tx['id'] if first_alloc else None,
+                        'created_at': now_utc().isoformat()})
+            await db.kasbon_satpam.update_one({'id': kb['id']}, {'$set': {'cicilan': cic}})
+            remaining -= alokasi
+            first_alloc = False
+
+
+@api.get('/kasbon-satpam')
+async def list_kasbon_satpam(bulan: Optional[str] = None, personel: Optional[str] = None, user=Depends(get_current_user)):
+    await _auto_import_kasbon()
+    q = {}
+    if bulan:
+        q['bulan'] = bulan
+    if personel:
+        q['personel'] = personel
+    rows = await db.kasbon_satpam.find(q).sort('created_at', -1).to_list(500)
+    return [_clean(dict(r)) for r in rows]
 
 
 @api.post('/kasbon-satpam')
@@ -1464,7 +1539,7 @@ async def create_kasbon_satpam(data: KasbonSatpamIn, user=Depends(require_roles(
         'kategori': 'Kasbon',
     }
     await db.kas_tx.insert_one(tx_doc)
-    doc = {**data.model_dump(), 'id': str(uuid.uuid4()), 'kas_tx_id': tx_doc['id'], 'created_by': user.get('name', ''), 'created_at': now_utc().isoformat()}
+    doc = {**data.model_dump(), 'id': str(uuid.uuid4()), 'cicilan': [], 'kas_tx_id': tx_doc['id'], 'created_by': user.get('name', ''), 'created_at': now_utc().isoformat()}
     await db.kasbon_satpam.insert_one(doc)
     return _clean(dict(doc))
 
@@ -1482,8 +1557,12 @@ async def update_kasbon_satpam(kid: str, data: KasbonSatpamPatch, user=Depends(r
     patch = {k: v for k, v in data.model_dump().items() if v is not None}
     if not patch:
         raise HTTPException(400, 'No changes')
-    if patch.get('jumlah') is not None and patch['jumlah'] <= 0:
-        raise HTTPException(400, 'Jumlah kasbon harus lebih dari 0')
+    if patch.get('jumlah') is not None:
+        if patch['jumlah'] <= 0:
+            raise HTTPException(400, 'Jumlah kasbon harus lebih dari 0')
+        terbayar = sum(int(c.get('jumlah') or 0) for c in row.get('cicilan', []))
+        if patch['jumlah'] < terbayar:
+            raise HTTPException(400, f'Jumlah kasbon tidak boleh lebih kecil dari total cicilan ({terbayar})')
     await db.kasbon_satpam.update_one({'id': kid}, {'$set': patch})
     # Sinkronkan transaksi kas terkait (buat bila kasbon lama belum tertaut)
     jumlah = patch.get('jumlah', row['jumlah'])
@@ -1499,12 +1578,72 @@ async def update_kasbon_satpam(kid: str, data: KasbonSatpamPatch, user=Depends(r
     return _clean(dict(await db.kasbon_satpam.find_one({'id': kid})))
 
 
+class KasbonCicilanIn(BaseModel):
+    jumlah: int
+    bulan: str  # bulan potongan gaji (YYYY-MM)
+
+
+@api.post('/kasbon-satpam/{kid}/cicilan')
+async def add_cicilan_kasbon(kid: str, data: KasbonCicilanIn, user=Depends(require_roles('admin', 'super_admin'))):
+    """Catat potongan gaji (cicilan) kasbon — otomatis jadi PEMASUKAN di Kas RT dengan keterangan cicilan ke-N."""
+    row = await db.kasbon_satpam.find_one({'id': kid})
+    if not row:
+        raise HTTPException(404, 'Not found')
+    if data.jumlah <= 0:
+        raise HTTPException(400, 'Jumlah cicilan harus lebih dari 0')
+    cic = row.get('cicilan', [])
+    terbayar = sum(int(c.get('jumlah') or 0) for c in cic)
+    sisa = int(row.get('jumlah') or 0) - terbayar
+    if data.jumlah > sisa:
+        raise HTTPException(400, f'Cicilan melebihi sisa kasbon ({sisa})')
+    ke = len(cic) + 1
+    tx_doc = {
+        'id': str(uuid.uuid4()),
+        'tanggal': _kasbon_tx_tanggal(data.bulan),
+        'keterangan': f"Cicilan Kasbon ke-{ke} {row['personel']}",
+        'jenis': 'masuk',
+        'jumlah': data.jumlah,
+        'kategori': 'Kasbon',
+    }
+    await db.kas_tx.insert_one(tx_doc)
+    cic.append({'ke': ke, 'jumlah': data.jumlah, 'bulan': data.bulan, 'tanggal': tx_doc['tanggal'],
+                'kas_tx_id': tx_doc['id'], 'created_at': now_utc().isoformat()})
+    await db.kasbon_satpam.update_one({'id': kid}, {'$set': {'cicilan': cic}})
+    return _clean(dict(await db.kasbon_satpam.find_one({'id': kid})))
+
+
+@api.delete('/kasbon-satpam/{kid}/cicilan/{ke}')
+async def delete_cicilan_kasbon(kid: str, ke: int, user=Depends(require_roles('admin', 'super_admin'))):
+    row = await db.kasbon_satpam.find_one({'id': kid})
+    if not row:
+        raise HTTPException(404, 'Not found')
+    cic = row.get('cicilan', [])
+    target = next((c for c in cic if c.get('ke') == ke), None)
+    if not target:
+        raise HTTPException(404, 'Cicilan tidak ditemukan')
+    if target.get('kas_tx_id'):
+        await db.kas_tx.delete_one({'id': target['kas_tx_id']})
+    # Hapus + rapikan nomor urut cicilan (beserta keterangan tx terkait)
+    cic = [c for c in cic if c.get('ke') != ke]
+    for i, c in enumerate(cic, start=1):
+        if c.get('ke') != i:
+            c['ke'] = i
+            if c.get('kas_tx_id'):
+                await db.kas_tx.update_one({'id': c['kas_tx_id']}, {'$set': {'keterangan': f"Cicilan Kasbon ke-{i} {row['personel']}"}})
+    await db.kasbon_satpam.update_one({'id': kid}, {'$set': {'cicilan': cic}})
+    return _clean(dict(await db.kasbon_satpam.find_one({'id': kid})))
+
+
 @api.delete('/kasbon-satpam/{kid}')
 async def delete_kasbon_satpam(kid: str, user=Depends(require_roles('admin', 'super_admin'))):
     row = await db.kasbon_satpam.find_one({'id': kid})
-    if row and row.get('kas_tx_id'):
-        # Hapus juga catatan pengeluaran di Kas RT agar saldo kembali benar
-        await db.kas_tx.delete_one({'id': row['kas_tx_id']})
+    if row:
+        if row.get('kas_tx_id'):
+            # Hapus juga catatan pengeluaran di Kas RT agar saldo kembali benar
+            await db.kas_tx.delete_one({'id': row['kas_tx_id']})
+        for c in row.get('cicilan', []):
+            if c.get('kas_tx_id'):
+                await db.kas_tx.delete_one({'id': c['kas_tx_id']})
     await db.kasbon_satpam.delete_one({'id': kid})
     return {'ok': True}
 

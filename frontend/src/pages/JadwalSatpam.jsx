@@ -298,7 +298,8 @@ const SatpamPayroll = ({ bulan, bulanLabel, canEdit, theme, updateTheme }) => {
   const [savingRates, setSavingRates] = useState(false);
   const [kasbonFor, setKasbonFor] = useState(null);
   const [kasbonList, setKasbonList] = useState([]);
-  const [kasbonForm, setKasbonForm] = useState({ jumlah: "", keterangan: "" });
+  const [kasbonForm, setKasbonForm] = useState({ jumlah: "", keterangan: "", editId: null });
+  const [cicilVal, setCicilVal] = useState({});
   const [savingKasbon, setSavingKasbon] = useState(false);
   const [slipFor, setSlipFor] = useState(null);
 
@@ -325,8 +326,8 @@ const SatpamPayroll = ({ bulan, bulanLabel, canEdit, theme, updateTheme }) => {
     finally { setSavingRates(false); }
   };
 
-  const refreshKasbonList = (nama) => kasbonSatpamAPI.list(bulan).then((l) => setKasbonList(l.filter((k) => k.personel === nama))).catch(() => {});
-  const openKasbon = (nama) => { setKasbonFor(nama); setKasbonForm({ jumlah: "", keterangan: "", editId: null }); refreshKasbonList(nama); };
+  const refreshKasbonList = (nama) => kasbonSatpamAPI.list({ personel: nama }).then(setKasbonList).catch(() => {});
+  const openKasbon = (nama) => { setKasbonFor(nama); setKasbonForm({ jumlah: "", keterangan: "", editId: null }); setCicilVal({}); refreshKasbonList(nama); };
   const startEditKasbon = (k) => setKasbonForm({ jumlah: String(k.jumlah), keterangan: k.keterangan || "", editId: k.id });
   const saveKasbon = async () => {
     const jml = parseInt(kasbonForm.jumlah) || 0;
@@ -346,8 +347,23 @@ const SatpamPayroll = ({ bulan, bulanLabel, canEdit, theme, updateTheme }) => {
     finally { setSavingKasbon(false); }
   };
   const delKasbon = async (id) => {
-    if (!window.confirm("Hapus kasbon ini? Catatan pengeluarannya di Kas RT juga ikut dihapus.")) return;
-    try { await kasbonSatpamAPI.remove(id); toast.success("Kasbon + catatan di Kas RT dihapus"); refreshKasbonList(kasbonFor); load(); }
+    if (!window.confirm("Hapus kasbon ini? Catatan pengeluaran & semua cicilannya di Kas RT juga ikut dihapus.")) return;
+    try { await kasbonSatpamAPI.remove(id); toast.success("Kasbon + semua catatannya di Kas RT dihapus"); refreshKasbonList(kasbonFor); load(); }
+    catch { toast.error("Gagal"); }
+  };
+  const addCicilan = async (k) => {
+    const jml = parseInt(cicilVal[k.id]) || 0;
+    if (jml <= 0) { toast.error("Jumlah potongan harus lebih dari 0"); return; }
+    try {
+      await kasbonSatpamAPI.cicil(k.id, { jumlah: jml, bulan });
+      toast.success(`Cicilan ke-${(k.cicilan || []).length + 1} dicatat — masuk sebagai PEMASUKAN 'Kasbon' di Kas RT`);
+      setCicilVal({ ...cicilVal, [k.id]: "" });
+      refreshKasbonList(kasbonFor); load();
+    } catch (e) { toast.error(e.response?.data?.detail || "Gagal"); }
+  };
+  const delCicilan = async (k, c) => {
+    if (!window.confirm(`Hapus cicilan ke-${c.ke} (${formatIDRp(c.jumlah)})? Catatan pemasukannya di Kas RT ikut dihapus.`)) return;
+    try { await kasbonSatpamAPI.hapusCicilan(k.id, c.ke); toast.success("Cicilan dihapus — nomor cicilan dirapikan ulang"); refreshKasbonList(kasbonFor); load(); }
     catch { toast.error("Gagal"); }
   };
 
@@ -506,18 +522,54 @@ const SatpamPayroll = ({ bulan, bulanLabel, canEdit, theme, updateTheme }) => {
                 Setiap kasbon otomatis tercatat sebagai pengeluaran kategori <b>Kasbon</b> di <b>Kas RT</b>. Edit/kurang/hapus di sini akan menyesuaikan catatan di Kas RT secara otomatis.
               </div>
               {kasbonList.length > 0 && (
-                <div className="space-y-1.5" data-testid="kasbon-list">
-                  {kasbonList.map((k) => (
-                    <div key={k.id} className={`flex items-center gap-2 rounded-lg border bg-white p-2 text-sm ${kasbonForm.editId === k.id ? "border-emerald-400 ring-1 ring-emerald-300" : ""}`}>
-                      <div className="flex-1 min-w-0">
-                        <span className="font-bold text-rose-700 tabular-nums">{formatIDRp(k.jumlah)}</span>
-                        {k.keterangan && <span className="text-slate-600"> — {k.keterangan}</span>}
-                        <div className="text-[10px] text-slate-400">oleh {k.created_by || "admin"}{k.kas_tx_id ? " • tercatat di Kas RT" : ""}</div>
+                <div className="space-y-2" data-testid="kasbon-list">
+                  {kasbonList.map((k) => {
+                    const terbayar = (k.cicilan || []).reduce((a, c) => a + (c.jumlah || 0), 0);
+                    const sisaKb = Math.max((k.jumlah || 0) - terbayar, 0);
+                    const lunas = sisaKb === 0 && (k.jumlah || 0) > 0;
+                    return (
+                      <div key={k.id} className={`rounded-lg border bg-white p-2.5 text-sm space-y-2 ${kasbonForm.editId === k.id ? "border-emerald-400 ring-1 ring-emerald-300" : ""}`} data-testid={`kasbon-item-${k.id}`}>
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 min-w-0">
+                            <span className="font-bold text-rose-700 tabular-nums">{formatIDRp(k.jumlah)}</span>
+                            {k.keterangan && <span className="text-slate-600"> — {k.keterangan}</span>}
+                            {lunas ? <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 text-[9px] ml-1.5">LUNAS</Badge> : terbayar > 0 && <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 text-[9px] ml-1.5">CICIL</Badge>}
+                            <div className="text-[10px] text-slate-400">bulan {k.bulan} • oleh {k.created_by || "admin"}{k.kas_tx_id ? " • tercatat di Kas RT" : ""}</div>
+                          </div>
+                          <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-emerald-700" title="Edit / kurangi nominal" onClick={() => startEditKasbon(k)} data-testid={`kasbon-edit-${k.id}`}><Edit3 className="h-3.5 w-3.5" /></Button>
+                          <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-600" title="Hapus kasbon" onClick={() => delKasbon(k.id)} data-testid={`kasbon-delete-${k.id}`}><X className="h-3.5 w-3.5" /></Button>
+                        </div>
+                        {/* Progres pelunasan */}
+                        <div>
+                          <div className="flex justify-between text-[10px] text-slate-500 mb-0.5">
+                            <span>Terbayar {formatIDRp(terbayar)}</span>
+                            <span className="font-bold text-rose-700">Sisa {formatIDRp(sisaKb)}</span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                            <div className={`h-full rounded-full ${lunas ? "bg-emerald-500" : "bg-amber-400"}`} style={{ width: `${k.jumlah ? Math.min(100, terbayar / k.jumlah * 100) : 0}%` }} />
+                          </div>
+                        </div>
+                        {/* Riwayat cicilan */}
+                        {(k.cicilan || []).length > 0 && (
+                          <div className="flex flex-wrap gap-1.5" data-testid={`cicilan-chips-${k.id}`}>
+                            {k.cicilan.map((c) => (
+                              <span key={c.ke} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] text-emerald-800">
+                                <b>ke-{c.ke}</b> {formatIDRp(c.jumlah)} <span className="text-emerald-500">({c.bulan})</span>
+                                <button onClick={() => delCicilan(k, c)} className="text-red-500 hover:text-red-700 ml-0.5" title="Hapus cicilan" data-testid={`cicilan-del-${k.id}-${c.ke}`}><X className="h-3 w-3" /></button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {/* Form potong bulan ini */}
+                        {!lunas && (
+                          <div className="flex gap-1.5 items-center">
+                            <Input type="number" className="h-8 text-xs" placeholder={`Potong bulan ini (maks ${formatIDRp(sisaKb)})`} value={cicilVal[k.id] || ""} onChange={(e) => setCicilVal({ ...cicilVal, [k.id]: e.target.value })} data-testid={`cicilan-input-${k.id}`} />
+                            <Button size="sm" className="brand-btn h-8 shrink-0 text-xs" onClick={() => addCicilan(k)} data-testid={`cicilan-add-${k.id}`}>Catat Cicilan ke-{(k.cicilan || []).length + 1}</Button>
+                          </div>
+                        )}
                       </div>
-                      <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-emerald-700" title="Edit / kurangi nominal" onClick={() => startEditKasbon(k)} data-testid={`kasbon-edit-${k.id}`}><Edit3 className="h-3.5 w-3.5" /></Button>
-                      <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-600" title="Hapus kasbon" onClick={() => delKasbon(k.id)} data-testid={`kasbon-delete-${k.id}`}><X className="h-3.5 w-3.5" /></Button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
               <div className="grid grid-cols-2 gap-2">
